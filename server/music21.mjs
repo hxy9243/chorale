@@ -281,6 +281,7 @@ export const analyzeHarmonyWithMusic21 = async (payload, options = {}) => {
     ], {
       input: JSON.stringify(pythonPayload),
       timeoutMs: options.timeoutMs ?? MUSIC21_ANALYSIS_TIMEOUT_MS,
+      signal: options.signal,
     });
   } catch (error) {
     if (error instanceof Music21Error) throw error;

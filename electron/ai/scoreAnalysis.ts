@@ -13,8 +13,14 @@ import {
 } from '../../src/analysis/types';
 import type { MusicContextSnapshot } from '../../src/agent/types';
 import type { AISelection } from '../../src/agent/aiTypes';
+import {
+  runLocalMusic21Prefill,
+  type LocalMusic21Prefill,
+  type LocalPrefillOutput,
+  type LocalPrefillWindow,
+} from './localScoreAnalysis';
 
-export const ANALYSIS_LIMITS = { window: 16, chordOnsets: 32, overlap: 2, requests: 8, outputTokens: 8192, totalTokens: 120_000, deadlineMs: 180_000 } as const;
+export const ANALYSIS_LIMITS = { window: 16, chordOnsets: 32, overlap: 2, requests: 8, totalTokens: 512_000, deadlineMs: 180_000 } as const;
 const sameSelection = (a: AISelection | null | undefined, b: AISelection | null | undefined) => a?.connectionId === b?.connectionId && a?.modelId === b?.modelId;
 type StoredAnalysis = { preferences: AnalysisPreferences; results: AnalysisResult[] };
 type ActiveAnalysis = { id: string; controller: AbortController; fingerprint: string; selection: AISelection };
@@ -42,7 +48,12 @@ export class ScoreAnalysisCoordinator {
   private writes: Promise<unknown> = Promise.resolve();
   private readonly store: AIConnectionStore;
   private readonly complete?: AnalysisCompletion;
-  constructor(store: AIConnectionStore, complete?: AnalysisCompletion) { this.store = store; this.complete = complete; }
+  private readonly localPrefill?: LocalMusic21Prefill;
+  constructor(store: AIConnectionStore, complete?: AnalysisCompletion, localPrefill?: LocalMusic21Prefill) {
+    this.store = store;
+    this.complete = complete;
+    this.localPrefill = localPrefill;
+  }
   private get filePath() { return path.join(this.store.analysisDirectory, 'score-analysis.v1.json'); }
   private async initialize() {
     this.loading ??= (async () => {
@@ -124,9 +135,10 @@ export class ScoreAnalysisCoordinator {
     let result = [...entry.results].reverse().find(r => r.fingerprint === fingerprint && sameSelection(r.selection, selection))
       ?? [...entry.results].reverse().find(r => r.fingerprint === fingerprint);
     if (result) {
-      try { const parsed = parseAnalysisResponse(JSON.stringify({ findings: result.findings.map(f => ({ lens: f.lens, annotation: f.annotation, evidence: f.evidence })), chordContinuations: result.chordContinuations,
-        summary: 'Validate cached analysis against current score events.', diagnostics: [] }), snapshot,
-        Object.keys(result.coverage).filter(isAnalysisLens), snapshot.measures.map(m => m.measureNumber), 'validate-cache', { characters: 8_000_000, findings: 2048 });
+      try { const validationLenses = [...new Set([...Object.keys(result.coverage), ...result.findings.map(f => f.lens)])].filter(isAnalysisLens);
+        const parsed = parseAnalysisResponse(JSON.stringify({ findings: result.findings.map(f => ({ lens: f.lens, annotation: f.annotation, evidence: f.evidence })), chordContinuations: result.chordContinuations,
+          summary: 'Validate cached analysis against current score events.', diagnostics: [] }), snapshot,
+          validationLenses, snapshot.measures.map(m => m.measureNumber), 'validate-cache', { characters: 8_000_000, findings: 2048 });
         // Recompute rather than trust persisted claims of chord completeness.
         if (result.coverage.chords) result.coverage.chords = result.coverage.chords.filter(m => parsed.chordCoverage.includes(m));
       }
@@ -183,11 +195,13 @@ export class ScoreAnalysisCoordinator {
     state.runId = run.id; this.active.set(documentId, run);
     const complete: AnalysisCompletion = this.complete ?? (async input => {
       const runtime = createProviderRuntime(connection, model, this.store);
-      const contextLimit = Math.max(4000, ((model.contextWindow ?? 32768) - ANALYSIS_LIMITS.outputTokens) * 2);
-      if (input.prompt.length + input.systemPrompt.length > Math.min(96000, contextLimit)) throw new Error('This passage exceeds the analysis model context limit. Choose a model with a larger context window.');
+      const contextWindow = model.contextWindow ?? 32_768;
+      const outputReserve = Math.min(runtime.model.maxTokens, Math.floor(contextWindow / 2));
+      const contextLimit = Math.max(4000, (contextWindow - outputReserve) * 2);
+      if (input.prompt.length + input.systemPrompt.length > Math.min(96_000, contextLimit)) throw new Error('This passage exceeds the analysis model context limit. Choose a model with a larger context window.');
       const response = await runtime.models.completeSimple(runtime.model, {
         systemPrompt: input.systemPrompt, messages: [{ role: 'user', content: input.prompt, timestamp: Date.now() }],
-      }, { signal: input.signal, maxTokens: Math.min(ANALYSIS_LIMITS.outputTokens, runtime.model.maxTokens) });
+      }, { signal: input.signal, maxTokens: runtime.model.maxTokens });
       if (response.stopReason === 'error' || response.stopReason === 'aborted') throw new Error(response.errorMessage || 'Analysis request failed.');
       if (response.stopReason === 'length') throw new Error('The model reached its output limit. Choose a model that can complete this analysis.');
       return { text: response.content.filter(p => p.type === 'text').map(p => p.text).join(''), tokens: response.usage.totalTokens };
@@ -202,6 +216,7 @@ export class ScoreAnalysisCoordinator {
     const valid = () => !run.controller.signal.aborted && this.active.get(snapshot.documentId) === run
       && state.fingerprint === run.fingerprint && sameSelection(run.selection, this.store.getAnalysisSelection());
     try {
+      const plannedWindows: Array<{ start: number; end: number; key: string; measures: ScoreSnapshot['measures']; targetMeasures: number[]; missing: AnalysisLens[] }> = [];
       for (let i = 0; i < snapshot.measures.length;) {
         const start = i;
         let onsets = 0;
@@ -214,23 +229,67 @@ export class ScoreAnalysisCoordinator {
         const window = snapshot.measures.slice(start, i);
         const targetMeasures = window.map(m => m.measureNumber);
         const missing = lenses.filter(l => window.some(m => !result.coverage[l]?.includes(m.measureNumber)));
-        if (!missing.length) continue;
+        if (missing.length) plannedWindows.push({ start, end: i, key: `${targetMeasures[0]}-${targetMeasures.at(-1)!}`, measures: window, targetMeasures, missing });
+      }
+
+      // Publish deterministic music21 harmony and voice-leading results immediately
+      // so the user sees findings right away while AI analysis overlays each window.
+      let prefill: LocalPrefillOutput | undefined;
+      const prefillFn = this.localPrefill ?? (this.complete ? undefined : runLocalMusic21Prefill);
+      const localWindows: LocalPrefillWindow[] = plannedWindows
+        .map(w => ({
+          key: w.key,
+          startMeasure: w.targetMeasures[0],
+          endMeasure: w.targetMeasures.at(-1)!,
+          targetMeasures: w.targetMeasures,
+          lenses: w.missing.filter((l): l is 'chords' | 'voice-leading' => l === 'chords' || l === 'voice-leading'),
+        }))
+        .filter(w => w.lenses.length > 0 && w.endMeasure - w.startMeasure < ANALYSIS_LIMITS.window);
+      if (prefillFn && localWindows.length) {
+        if (!valid()) return;
+        state.message = 'Running local music21 analysis…';
+        try {
+          prefill = await prefillFn({ snapshot, windows: localWindows, signal: run.controller.signal });
+        } catch {
+          prefill = undefined;
+        }
+        if (!valid()) return;
+        if (prefill?.voiceLeadingUnavailable) {
+          result.diagnostics = [...new Set([...result.diagnostics, 'Computed voice-leading evidence is unavailable. Voice-leading findings are model interpretations; no all-clear is asserted.'])].slice(-30);
+        }
+        if (prefill?.findings.length) {
+          const uncoveredMeasuresByLens = new Map<AnalysisLens, Set<number>>();
+          for (const w of localWindows) {
+            for (const lens of w.lenses) {
+              const set = uncoveredMeasuresByLens.get(lens) ?? new Set<number>();
+              for (const m of w.targetMeasures) {
+                if (!result.coverage[lens]?.includes(m)) set.add(m);
+              }
+              uncoveredMeasuresByLens.set(lens, set);
+            }
+          }
+          const prefillFindings = prefill.findings.filter(f => uncoveredMeasuresByLens.get(f.lens)?.has(f.annotation.span.startMeasure));
+          if (prefillFindings.length) {
+            const retained = result.findings.filter(f => !uncoveredMeasuresByLens.get(f.lens)?.has(f.annotation.span.startMeasure));
+            const merged = [...retained, ...prefillFindings];
+            if (merged.length <= 2000) {
+              result.findings = merged;
+              result.revision = snapshot.revision;
+              result.updatedAt = new Date().toISOString();
+              state.message = 'Showing local music21 results · refining with AI…';
+              await this.saveResult(snapshot.documentId, result);
+            }
+          }
+        }
+      }
+
+      for (const planned of plannedWindows) {
+        const { start, end: i, measures: window, targetMeasures, missing } = planned;
         if (!valid()) return;
         if (requests >= ANALYSIS_LIMITS.requests || tokens >= ANALYSIS_LIMITS.totalTokens) break;
         const context = snapshot.measures.slice(Math.max(0, start - ANALYSIS_LIMITS.overlap), i + ANALYSIS_LIMITS.overlap);
-        let computedVoiceLeading: unknown;
-        if (missing.includes('voice-leading') && !this.complete) {
-          try {
-            const { analyzeMusic21Python } = await import('../../server/music21-python.mjs');
-            computedVoiceLeading = await analyzeMusic21Python({ abcSource: snapshot.abc, documentId: snapshot.documentId,
-              revision: snapshot.revision, startMeasure: window[0].measureNumber, endMeasure: window.at(-1)!.measureNumber,
-              code: 'result = analyze(profile="free", max_findings=100)',
-            }, { signal: run.controller.signal });
-          } catch {
-            if (!valid()) return;
-            result.diagnostics = [...new Set([...result.diagnostics, 'Computed voice-leading evidence is unavailable. Voice-leading findings are model interpretations; no all-clear is asserted.'])].slice(-30);
-          }
-        }
+        const computedVoiceLeading = missing.includes('voice-leading') ? prefill?.voiceLeadingByWindow.get(planned.key) : undefined;
+        const computedHarmony = missing.includes('chords') ? prefill?.harmonyByWindow.get(planned.key) : undefined;
         const prompt = JSON.stringify({ requestedLenses: missing, targetMeasures: window.map(m => m.measureNumber),
           chordReviewOnsets: missing.includes('chords') ? window.map(m => ({ measure: m.measureNumber,
             offsets: [...new Map(m.events.filter(e => e.type === 'note').map(e => [
@@ -238,19 +297,23 @@ export class ScoreAnalysisCoordinator {
             ])).values()],
           })) : undefined,
           totalWrittenMeasures: snapshot.measures.length, key: snapshot.key, meter: snapshot.meter, voices: snapshot.voices,
-          computedVoiceLeading, voiceLeadingScope: 'Role-sensitive checks need explicit voice ordering. Computed window-boundary transitions may be omitted; do not assert an all-clear.',
+          ...(prefill?.voiceOrder ? { inferredVoiceOrder: prefill.voiceOrder } : {}),
+          ...(computedHarmony ? { computedHarmony } : {}),
+          computedVoiceLeading, voiceLeadingScope: prefill?.voiceOrder
+            ? `Inferred candidate voice order (high to low): ${prefill.voiceOrder.join(' > ')}. Computed window-boundary transitions may be omitted; do not assert an all-clear.`
+            : 'Role-sensitive checks need explicit voice ordering. Computed window-boundary transitions may be omitted; do not assert an all-clear.',
           previousContext: result.summaries.slice(-3),
           measures: context.map(({ abcRange: _range, ...m }) => ({ ...m, events: m.events.map(({ abcRange: _r, ...event }) => event) })),
         });
-        if (tokens + Math.ceil(prompt.length / 2) + ANALYSIS_LIMITS.outputTokens > ANALYSIS_LIMITS.totalTokens) break;
+        if (tokens + Math.ceil(prompt.length / 2) > ANALYSIS_LIMITS.totalTokens) break;
         requests++; state.message = `Analyzing measures ${window[0].measureNumber}–${window.at(-1)!.measureNumber} of ${snapshot.measures.length}`;
         const response = await complete({ systemPrompt: SYSTEM_PROMPT, prompt, signal: run.controller.signal, selection: run.selection });
         if (!valid()) return;
         tokens += Number.isFinite(response.tokens) && response.tokens > 0 ? response.tokens : Math.ceil((prompt.length + response.text.length) / 2);
         const parsed = parseAnalysisResponse(response.text, snapshot, missing, targetMeasures, `auto-${run.id}-${start}`,
-          { characters: 160_000, findings: 256, evidenceMeasures: context.map(m => m.measureNumber) });
-        // A continuation replaces the requested layer in this window; otherwise
-        // partial retries would accumulate duplicate labels from earlier runs.
+          { characters: 320_000, findings: 256, evidenceMeasures: context.map(m => m.measureNumber) });
+        // A continuation or AI layover replaces the requested layer in this window;
+        // otherwise partial retries or local music21 drafts would duplicate labels.
         const findings = [...result.findings.filter(f => !missing.includes(f.lens)
           || !targetMeasures.includes(f.annotation.span.startMeasure)), ...parsed.findings];
         if (findings.length > 2000) throw new Error('Analysis reached the 2,000 finding limit. Use a shorter score.');
@@ -282,11 +345,12 @@ export class ScoreAnalysisCoordinator {
           measures: snapshot.measures.map(m => ({ measureNumber: m.measureNumber, activeKey: m.activeKey, activeMeter: m.activeMeter,
             events: m.events.map(({ abcRange: _r, ...e }) => e) })),
         });
-        if (requests < ANALYSIS_LIMITS.requests && tokens + Math.ceil(prompt.length / 2) + ANALYSIS_LIMITS.outputTokens <= ANALYSIS_LIMITS.totalTokens) {
+        if (requests < ANALYSIS_LIMITS.requests && tokens + Math.ceil(prompt.length / 2) <= ANALYSIS_LIMITS.totalTokens) {
           state.status = 'running'; state.message = 'Reconciling key and phrase context across the sheet…';
           const response = await complete({ systemPrompt: SYSTEM_PROMPT, prompt, signal: run.controller.signal, selection: run.selection });
           if (!valid()) return;
-          const parsed = parseAnalysisResponse(response.text, snapshot, tonalLenses, snapshot.measures.map(m => m.measureNumber), `auto-${run.id}-context`);
+          const parsed = parseAnalysisResponse(response.text, snapshot, tonalLenses, snapshot.measures.map(m => m.measureNumber), `auto-${run.id}-context`,
+            { characters: 320_000, findings: 256 });
           const findings = [...result.findings.filter(f => !tonalLenses.includes(f.lens)), ...parsed.findings];
           if (findings.length > 2000) throw new Error('Analysis reached the 2,000 finding limit. Use a shorter score.');
           result.findings = findings;

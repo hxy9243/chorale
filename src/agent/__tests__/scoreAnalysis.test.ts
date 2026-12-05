@@ -239,12 +239,168 @@ describe('automatic score analysis', () => {
     servers.push(server); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const { store, connection } = await setup();
     await store.saveConnection({ id: connection.id, name: 'Study provider', kind: 'custom', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` });
-    const coordinator = new ScoreAnalysisCoordinator(store);
+    await store.updateModels(connection.id, [
+      { id: 'analysis', name: 'Analysis model', source: 'live', contextWindow: 128_000, maxTokens: 32_768 },
+      { id: 'chat', name: 'Chat model', source: 'live' },
+    ]);
+    const coordinator = new ScoreAnalysisCoordinator(store, undefined, async () => ({
+      findings: [], harmonyByWindow: new Map(), voiceLeadingByWindow: new Map(), voiceLeadingUnavailable: false,
+    }));
     await coordinator.preferences('score-1', { lenses: ['chords'], autoRefresh: true });
     await coordinator.request({ context: context('X:1\nM:4/4\nL:1/4\nK:C\nC4 |]') }); const done = await settled(coordinator);
     expect(done.status).toBe('current'); expect(done.result?.findings).toHaveLength(1);
     expect(received.model).toBe('analysis'); expect(received.tools).toBeUndefined();
-    expect(received.max_tokens ?? received.max_completion_tokens).toBeLessThanOrEqual(8192);
+    expect(received.max_tokens ?? received.max_completion_tokens).toBe(32_768);
     expect(authorization).toBe('Bearer private-analysis-test-secret'); expect(store.getSelection()?.modelId).toBe('chat');
+  });
+  it('displays instant music21 harmony and voice-leading results before AI completes, then overlays AI findings', async () => {
+    const { inferVoiceOrder, music21HarmonyToFindings, music21VoiceLeadingToFindings } = await import('../../../electron/ai/localScoreAnalysis');
+    const satbAbc = [
+      'X:1', 'T:Chorale', 'M:4/4', 'L:1/4', 'K:C',
+      'V:S name="Soprano"', 'V:A name="Alto"', 'V:T name="Tenor"', 'V:B name="Bass"',
+      '[V:S] E4 | F4 |]',
+      '[V:A] C4 | D4 |]',
+      '[V:T] G,4 | A,4 |]',
+      '[V:B] C,4 | D,4 |]',
+    ].join('\n');
+    const source = context(satbAbc);
+    const snapshot = createScoreSnapshot({ ...source, snapshotId: 'satb' });
+    expect(inferVoiceOrder(snapshot)).toEqual(['S', 'A', 'T', 'B']);
+
+    let releaseAI!: (value: Awaited<ReturnType<AnalysisCompletion>>) => void;
+    let capturedPrompt = '';
+    const complete = vi.fn<AnalysisCompletion>(input => {
+      capturedPrompt = input.prompt;
+      return new Promise(resolve => { releaseAI = resolve; });
+    });
+
+    const localPrefill = vi.fn(async ({ snapshot: snap, windows }) => {
+      const harmony = {
+        estimatedPassageKey: 'C major',
+        keySource: 'written' as const,
+        warning: 'Fallible deterministic evidence.',
+        slices: [
+          {
+            position: { measure: 1, offsetQuarterLength: '0' },
+            durationQuarterLength: '4',
+            soundingPitches: ['C2', 'G2', 'C4', 'E4'],
+            literalBass: 'C2',
+            candidate: { localKey: 'C major', romanNumeral: 'I', root: 'C', quality: 'major', inversion: 'root', confidence: 0.35 },
+          },
+          {
+            position: { measure: 2, offsetQuarterLength: '0' },
+            durationQuarterLength: '4',
+            soundingPitches: ['D2', 'A2', 'D4', 'F4'],
+            literalBass: 'D2',
+            candidate: { localKey: 'C major', romanNumeral: 'ii', root: 'D', quality: 'minor', inversion: 'root', confidence: 0.35 },
+          },
+        ],
+      };
+      const voiceLeading = {
+        result: {
+          schemaVersion: 1,
+          profile: 'free',
+          findings: [
+            {
+              id: 'vl-p5-1',
+              rule: 'parallel-fifth',
+              voices: ['T', 'B'],
+              from: { measure: 1, offsetQuarterLength: '0' },
+              to: { measure: 2, offsetQuarterLength: '0' },
+              pitches: ['G2', 'C2', 'A2', 'D2'],
+              intervals: ['P5', 'P5'],
+              motion: 'similar',
+            },
+          ],
+        },
+      };
+      const win = windows[0];
+      return {
+        findings: [
+          ...music21HarmonyToFindings(harmony, snap, win.targetMeasures, 'local-chord'),
+          ...music21VoiceLeadingToFindings(voiceLeading, snap, win.targetMeasures, 'local-vl'),
+        ],
+        harmonyByWindow: new Map([[win.key, harmony]]),
+        voiceLeadingByWindow: new Map([[win.key, voiceLeading]]),
+        voiceOrder: inferVoiceOrder(snap),
+        voiceLeadingUnavailable: false,
+      };
+    });
+
+    const { store } = await setup(complete);
+    const coordinator = new ScoreAnalysisCoordinator(store, complete, localPrefill);
+    await coordinator.preferences('score-1', { lenses: ['chords', 'voice-leading'], autoRefresh: true });
+    await coordinator.request({ context: source });
+
+    // Local music21 findings must be visible while the AI completion is still in flight.
+    await vi.waitFor(async () => {
+      const running = await coordinator.get('score-1');
+      expect(running.status).toBe('running');
+      expect(running.result?.findings).toHaveLength(3);
+    });
+    const duringAI = await coordinator.get('score-1');
+    expect(duringAI.result?.findings.filter(f => f.lens === 'chords').map(f => f.annotation.kind === 'chord' ? f.annotation.chordSymbol : '')).toEqual(['C', 'Dm']);
+    expect(duringAI.result?.findings.filter(f => f.lens === 'voice-leading')[0].annotation.label).toContain('Parallel 5ths');
+    expect(duringAI.result?.coverage.chords).toBeUndefined();
+
+    // Prompt sent to AI receives precomputed harmony, voice-leading, and inferred voice order.
+    await vi.waitFor(() => expect(capturedPrompt).not.toBe(''));
+    const parsedPrompt = JSON.parse(capturedPrompt);
+    expect(parsedPrompt.inferredVoiceOrder).toEqual(['S', 'A', 'T', 'B']);
+    expect(parsedPrompt.computedHarmony.slices).toHaveLength(2);
+    expect(parsedPrompt.computedVoiceLeading.result.findings).toHaveLength(1);
+
+    // Reloading a stopped/partial cache with provisional local music21 findings preserves them cleanly.
+    const reloadedBeforeAI = new ScoreAnalysisCoordinator(store, complete, localPrefill);
+    const cachedPartial = await reloadedBeforeAI.observe(source);
+    expect(cachedPartial.status).toBe('partial');
+    expect(cachedPartial.result?.findings).toHaveLength(3);
+
+    // Once AI resolves, AI findings cleanly replace the local music21 draft without duplicates.
+    releaseAI({
+      text: JSON.stringify({
+        summary: 'C major tonic to supertonic with parallel fifths between tenor and bass.',
+        diagnostics: [],
+        chordContinuations: [],
+        findings: [
+          {
+            lens: 'chords',
+            annotation: {
+              kind: 'chord', span: { startMeasure: 1, endMeasure: 1 },
+              label: 'C (I)', body: 'AI refined tonic triad.', chordSymbol: 'C', romanNumeral: 'I',
+              position: { measure: 1, offset: { numerator: 0, denominator: 1 } },
+            },
+            evidence: [{ measure: 1, offset: { numerator: 0, denominator: 1 }, voiceId: 'B' }],
+          },
+          {
+            lens: 'chords',
+            annotation: {
+              kind: 'chord', span: { startMeasure: 2, endMeasure: 2 },
+              label: 'Dm (ii)', body: 'AI refined supertonic triad.', chordSymbol: 'Dm', romanNumeral: 'ii',
+              position: { measure: 2, offset: { numerator: 0, denominator: 1 } },
+            },
+            evidence: [{ measure: 2, offset: { numerator: 0, denominator: 1 }, voiceId: 'B' }],
+          },
+          {
+            lens: 'voice-leading',
+            annotation: {
+              kind: 'voice-leading', span: { startMeasure: 1, endMeasure: 2 },
+              label: 'Parallel 5ths (Tenor–Bass)', body: 'AI commentary on parallel fifths.',
+            },
+            evidence: [
+              { measure: 1, offset: { numerator: 0, denominator: 1 }, voiceId: 'T' },
+              { measure: 2, offset: { numerator: 0, denominator: 1 }, voiceId: 'B' },
+            ],
+          },
+        ],
+      }),
+      tokens: 250,
+    });
+
+    const done = await settled(coordinator);
+    expect(done.status).toBe('current');
+    expect(done.result?.findings).toHaveLength(3);
+    expect(done.result?.findings.every(f => f.annotation.body.includes('AI'))).toBe(true);
+    expect(localPrefill).toHaveBeenCalledOnce();
   });
 });
