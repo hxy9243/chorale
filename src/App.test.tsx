@@ -420,9 +420,8 @@ describe('App Integration', () => {
     fireEvent.change(screen.getByPlaceholderText(/Parsed ABC code will appear here/), { target: { value: source } });
     await waitFor(() => expect(screen.getByText('/ 0:08')).toBeDefined());
     expect(controller.play).not.toHaveBeenCalled();
-    const progress = screen.getByRole('button', { name: 'Seek playback' });
-    vi.spyOn(progress, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
-    fireEvent.click(progress, { clientX: 100 });
+    const progress = screen.getByRole('slider', { name: 'Seek playback' }) as HTMLInputElement;
+    fireEvent.change(progress, { target: { value: Number(progress.max) / 2 } });
     expect(screen.getByText('0:04')).toBeDefined();
     fireEvent.click(screen.getByTitle('Play Piano Synthesizer'));
     expect(controller.seek).toHaveBeenLastCalledWith(4, 'seconds');

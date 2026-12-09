@@ -82,6 +82,7 @@ describe('AudioPlayer Component', () => {
   it('renders volume controls', () => {
     render(<AudioPlayer tunes={null} />);
 
+    expect(screen.getByRole('slider', { name: 'Volume' }).getAttribute('aria-valuetext')).toBe('80%');
     expect(screen.getByText('80%')).toBeDefined();
     expect(screen.getByText('/ --:--')).toBeDefined();
   });
@@ -150,18 +151,28 @@ describe('AudioPlayer Component', () => {
       isPlaying: true,
     });
 
-    const progress = screen.getByRole('button', { name: 'Seek playback' });
-    vi.spyOn(progress, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      width: 200,
-    } as DOMRect);
-    fireEvent.click(progress, { clientX: 100 });
+    const progress = screen.getByRole('slider', { name: 'Seek playback' }) as HTMLInputElement;
+    expect(progress.getAttribute('aria-valuetext')).toBe('0:30 of 2:00');
+    fireEvent.change(progress, { target: { value: Number(progress.max) / 2 } });
+    expect(progress.getAttribute('aria-valuetext')).toBe('1:00 of 2:00');
 
     expect(mockSynthControl.seek).toHaveBeenCalledWith(60, 'seconds');
     expect(onPlaybackPositionChange).toHaveBeenLastCalledWith({
       currentSeconds: 60,
       isPlaying: true,
     });
+  });
+
+  it('keeps the seek slider disabled until it has a duration and supports both endpoints', async () => {
+    const { rerender } = render(<AudioPlayer tunes={null} />);
+    expect((screen.getByRole('slider', { name: 'Seek playback' }) as HTMLInputElement).disabled).toBe(true);
+    rerender(<AudioPlayer tunes={[mockTune]} />);
+    const track = screen.getByRole('slider', { name: 'Seek playback' }) as HTMLInputElement;
+    await waitFor(() => expect(track.disabled).toBe(false));
+    fireEvent.change(track, { target: { value: track.max } });
+    expect(mockSynthControl.seek).toHaveBeenLastCalledWith(8, 'seconds');
+    fireEvent.change(track, { target: { value: track.min } });
+    expect(mockSynthControl.seek).toHaveBeenLastCalledWith(0, 'seconds');
   });
 
   it('draws a playback needle instead of bolding the active note', async () => {
@@ -776,9 +787,8 @@ describe('AudioPlayer Component', () => {
     expect(controller.seek).toHaveBeenCalledTimes(seeksBeforeResume);
     context.currentTime += 0.25;
     expect(playback!.getPosition()).toEqual({ currentSeconds: 2.375, isPlaying: true });
-    const track = screen.getByRole('button', { name: 'Seek playback' });
-    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
-    fireEvent.click(track, { clientX: 100 });
+    const track = screen.getByRole('slider', { name: 'Seek playback' }) as HTMLInputElement;
+    fireEvent.change(track, { target: { value: Number(track.max) / 2 } });
     context.currentTime += 0.125;
     expect(playback!.getPosition()).toEqual({ currentSeconds: 4.125, isPlaying: true });
     fireEvent.click(screen.getByTitle('Stop & Reset'));

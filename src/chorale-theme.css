@@ -1453,11 +1453,6 @@ textarea:disabled,
   cursor: pointer;
 }
 
-.playback-progress-track span {
-  display: block;
-  height: 100%;
-}
-
 .playback-loop-pill {
   max-width: 14rem;
   padding: var(--space-2xs) var(--space-xs);
@@ -4465,11 +4460,6 @@ body,
   border: 0;
   border-radius: var(--radius-round);
   background: var(--color-paper-3);
-}
-
-.playback-progress-track span {
-  border-radius: inherit;
-  background: var(--color-accent);
 }
 
 .playback-loop-pill {
@@ -9873,19 +9863,14 @@ body.is-resizing-col .editor-divider::before {
 }
 
 .central-workspace > .playback-dock-container .playback-progress-track {
-  width: 100% !important;
-  height: 6px !important;
-  background: var(--surface-backdrop);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-chip);
+  display: block;
+  width: 100%;
+  height: .875rem;
+  margin: 0;
+  overflow: visible;
+  background: transparent;
+  accent-color: var(--accent-rust);
   cursor: pointer;
-}
-
-.central-workspace > .playback-dock-container .playback-progress-track span {
-  display: block !important;
-  height: 100% !important;
-  background: var(--accent-rust);
-  border-radius: inherit;
 }
 
 .central-workspace > .playback-dock-container .playback-measure-pill {

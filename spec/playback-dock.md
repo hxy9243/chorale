@@ -118,7 +118,7 @@ The current implementation provides:
 - working WebAudio piano synthesizer with remote and fallback soundfonts
 - buffering and playback errors shown in the dock, with retry for recoverable initialization and start failures
 - volume slider and mute toggle backed by WebAudio GainNode
-- play/pause/stop transport controls and seek progress bar
+- play/pause/stop transport controls and a labeled seek slider with pointer and keyboard support and elapsed-time feedback
 - live score cursor line and auto-scroll synchronization
 - repeat-aware playback timing and multi-voice tempo alignment
 - shared-anchor seeking path

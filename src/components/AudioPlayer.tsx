@@ -795,13 +795,13 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     await handleSpeedChange(playbackSpeedRef.current, 'voices');
   };
 
-  const handleSeekTrackClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (!synthControllerRef.current || !isReady) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
+  // Keep the native slider's endpoints exact while offering roughly 100 ms steps.
+  const seekSteps = Math.max(1, Math.ceil(totalDurationMs / 100));
+  const handleSeekTrackChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!synthControllerRef.current || !isReady || totalDurationMs <= 0) return;
     measurePreviewRef.current = null;
     setLoopLabel(null);
-    seekTo(Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)));
+    seekTo(event.currentTarget.valueAsNumber / seekSteps);
   };
 
   const formatTime = (ms: number) => {
@@ -897,15 +897,17 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               <span>/ {totalDurationMs > 0 ? formatTime(totalDurationMs) : '--:--'}</span>
             </div>
           </div>
-          <button
-            type="button"
+          <input
+            type="range"
             className="playback-progress-track"
-            onClick={handleSeekTrackClick}
+            min={0}
+            max={seekSteps}
+            value={Math.round(playbackProgress * seekSteps)}
+            onChange={handleSeekTrackChange}
             aria-label="Seek playback"
-            disabled={!isReady}
-          >
-            <span style={{ width: `${playbackProgress * 100}%` }} />
-          </button>
+            aria-valuetext={`${formatTime(currentMs)} of ${formatTime(totalDurationMs)}`}
+            disabled={!isReady || totalDurationMs <= 0}
+          />
         </div>
 
         <div className="playback-status-stack">
@@ -958,6 +960,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               setVolume(Number(e.target.value));
               if (isMuted) setIsMuted(false);
             }}
+            aria-label="Volume"
+            aria-valuetext={`${Math.round(effectiveVolume * 100)}%`}
             className="audio-slider"
           />
           <span className="slider-value">{Math.round((isMuted ? 0 : volume) * 100)}%</span>
