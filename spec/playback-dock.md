@@ -116,6 +116,7 @@ with the application's own playback controls.
 The current implementation provides:
 
 - working WebAudio piano synthesizer with remote and fallback soundfonts
+- buffering and playback errors shown in the dock, with retry for recoverable initialization and start failures
 - volume slider and mute toggle backed by WebAudio GainNode
 - play/pause/stop transport controls and seek progress bar
 - live score cursor line and auto-scroll synchronization

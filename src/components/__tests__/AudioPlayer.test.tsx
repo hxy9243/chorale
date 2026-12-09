@@ -62,6 +62,23 @@ describe('AudioPlayer Component', () => {
     expect(screen.getByText('Buffering Audio...')).toBeDefined();
   });
 
+  it('shows a synthesizer failure in the playback dock and retries initialization', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked((abcjs as any).synth.SynthController).mockImplementationOnce(function () {
+      throw new Error('Could not create the audio controller');
+    });
+    render(<div className="playback-dock-container"><AudioPlayer tunes={[mockTune]} /></div>);
+
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toBe('Could not initialize audio synthesizer.');
+    expect(error.closest('.player-header')).toBeNull();
+    expect((screen.getByTitle('Play Piano Synthesizer') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry audio' }));
+    await waitFor(() => expect((screen.getByTitle('Play Piano Synthesizer') as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    consoleError.mockRestore();
+  });
+
   it('renders volume controls', () => {
     render(<AudioPlayer tunes={null} />);
 
