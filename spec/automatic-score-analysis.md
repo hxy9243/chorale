@@ -84,6 +84,8 @@ Chord symbols, Roman numerals and harmonic function colors derive from the same 
 
 The chords lens requests the complete written progression, including changes within a measure, repeated passages and the final chord. It must not select only representative sonorities. Establish a chord at the first sounding onset of each measure, then label every harmonic change. Other note onsets may explicitly continue the most recent chord in that measure (for example, passing notes, repeated attacks or an arpeggio); they do not require additional visible labels. Responses declare these positions in `chordContinuations: [{ measure, offsets: [{ numerator, denominator }] }]`. Continuations must refer to existing note onsets after an actual chord label, and cannot overlap labels or duplicate positions. Coverage is complete only when every distinct note onset has a label or a validated continuation. Silent measures need no chord. This checks completeness of the submitted interpretation, not its musical correctness. Unresolved or omitted onsets leave the measure incomplete, preserve supported findings and offer **Continue**. Retrying replaces that window's chord findings instead of accumulating duplicates. Earlier selective caches cannot satisfy this contract.
 
+In browser mode, the Analysis panel explains that automatic analysis is available in the desktop app. It omits unavailable setup and run controls. An older desktop app that lacks the analysis bridge is prompted to update.
+
 ### Default model setting
 
 Add **Default sheet analysis model** to Settings → API providers, adjacent to the existing connection management:
