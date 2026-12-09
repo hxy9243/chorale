@@ -76,29 +76,78 @@ describe('useDocumentStore', () => {
     unmount(); read.mockRestore(); write.mockRestore();
   });
 
-  it('reports an empty-workspace save failure instead of claiming it was saved', async () => {
-    const read = vi.spyOn(storageAdapter, 'getDocuments').mockResolvedValue([]);
+  it('does not autosave a freshly loaded workspace', async () => {
+    vi.useFakeTimers();
+    const read = vi.spyOn(storageAdapter, 'getDocuments').mockResolvedValue([sampleDoc]);
+    const write = vi.spyOn(storageAdapter, 'saveDocuments');
+    const { result, unmount } = renderHook(() => useDocumentStore());
+    try {
+      await act(async () => {});
+      expect(result.current.hydrationStatus).toBe('ready');
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      expect(result.current.saveStatus).toBe('saved');
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      unmount(); read.mockRestore(); write.mockRestore(); vi.useRealTimers();
+    }
+  });
+
+  it('reports a failed deletion of the last score', async () => {
+    const read = vi.spyOn(storageAdapter, 'getDocuments').mockResolvedValue([sampleDoc]);
     const write = vi.spyOn(storageAdapter, 'saveDocuments').mockRejectedValue(new Error('Service stopped'));
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result, unmount } = renderHook(() => useDocumentStore());
+    await waitFor(() => expect(result.current.hydrationStatus).toBe('ready'));
+    act(() => result.current.handleDeleteDocument(sampleDoc.id));
     await waitFor(() => expect(result.current.saveStatus).toBe('error'));
     expect(write).toHaveBeenCalledWith([]);
+    expect(result.current.saveError).toBe('Service stopped');
     unmount(); read.mockRestore(); write.mockRestore(); log.mockRestore();
   });
 
-  it('retains unsaved edits when saving and refreshing both fail', async () => {
-    const read = vi.spyOn(storageAdapter, 'getDocuments').mockResolvedValueOnce([sampleDoc])
-      .mockRejectedValue(new Error('Scores could not be refreshed.'));
-    const write = vi.spyOn(storageAdapter, 'saveDocuments').mockRejectedValue(new Error('Service stopped'));
+  it('retains unsaved edits across a refresh request and retries the same draft', async () => {
+    const read = vi.spyOn(storageAdapter, 'getDocuments').mockResolvedValue([sampleDoc]);
+    const write = vi.spyOn(storageAdapter, 'saveDocuments')
+      .mockRejectedValueOnce(new Error('Service stopped')).mockResolvedValueOnce(true);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result, unmount } = renderHook(() => useDocumentStore());
     await waitFor(() => expect(result.current.hydrationStatus).toBe('ready'));
     act(() => result.current.handleAbcChange('X:1\nK:C\nD4|'));
     await waitFor(() => expect(result.current.saveStatus).toBe('error'));
+    expect(result.current.saveError).toBe('Service stopped');
     await act(async () => result.current.handleRefreshDocuments());
+    expect(read).toHaveBeenCalledOnce();
     expect(result.current.abcCode).toBe('X:1\nK:C\nD4|');
-    expect(result.current.error).toBe('Scores could not be refreshed.');
+    act(() => result.current.retrySave());
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write.mock.calls[1][0]).toEqual(write.mock.calls[0][0]);
     unmount(); read.mockRestore(); write.mockRestore(); log.mockRestore();
+  });
+
+  it('queues a newer edit behind the pending save and only then marks it saved', async () => {
+    vi.useFakeTimers();
+    const read = vi.spyOn(storageAdapter, 'getDocuments').mockResolvedValue([sampleDoc]);
+    let finishFirstSave: (result: boolean) => void = () => {};
+    const write = vi.spyOn(storageAdapter, 'saveDocuments')
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirstSave = resolve; }))
+      .mockResolvedValueOnce(true);
+    const { result, unmount } = renderHook(() => useDocumentStore());
+    try {
+      await act(async () => {});
+      act(() => result.current.handleAbcChange('X:1\nK:C\nD4|'));
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      act(() => result.current.handleAbcChange('X:1\nK:C\nE4|'));
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      expect(write).toHaveBeenCalledOnce();
+      expect(result.current.saveStatus).toBe('saving');
+      await act(async () => finishFirstSave(true));
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(write.mock.calls[1][0][0].abcSource).toBe('X:1\nK:C\nE4|');
+      expect(result.current.saveStatus).toBe('saved');
+    } finally {
+      unmount(); read.mockRestore(); write.mockRestore(); vi.useRealTimers();
+    }
   });
 
   it('clears the active range only when switching to another file', async () => {

@@ -16,13 +16,14 @@ export type {
 
 export const saveTextFile = async (
   request: SaveTextFileRequest,
+  mimeType = 'application/vnd.recordare.musicxml+xml',
 ): Promise<SaveTextFileResult> => {
   const bridge: ChoraleFilesBridge | undefined = window.choraleFiles;
   if (bridge) {
     return bridge.saveTextFile(request);
   }
 
-  const blob = new Blob([request.contents], { type: 'application/vnd.recordare.musicxml+xml' });
+  const blob = new Blob([request.contents], { type: mimeType });
   const url = URL.createObjectURL(blob);
   try {
     const anchor = document.createElement('a');

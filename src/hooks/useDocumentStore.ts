@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   Annotation,
   AnnotationId,
@@ -53,6 +53,8 @@ import { extractScore } from '../music/scoreSnapshot';
 
 const ACTIVE_FILE_KEY = 'chorale.workspace.activeFileId';
 const AUTOSAVE_DELAY_MS = 400;
+const sameDocuments = (current: FileDocument[], saved: FileDocument[] | null) =>
+  saved !== null && current.length === saved.length && current.every((doc, index) => doc === saved[index]);
 
 export type HydrationStatus = 'hydrating' | 'ready' | 'error';
 export type SaveStatus = 'saved' | 'saving' | 'error';
@@ -75,8 +77,25 @@ export const useDocumentStore = () => {
   const [hydrationStatus, setHydrationStatus] = useState<HydrationStatus>('hydrating');
   const [activeFileId, setActiveFileId] = useState<string>(() => readStoredActiveFileId());
   const [activeAnchor, setActiveAnchor] = useState<ScoreAnchor | null>(null);
-  const [persistedDocumentIds, setPersistedDocumentIds] = useState<Set<string>>(() => new Set());
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [savedDocuments, setSavedDocuments] = useState<FileDocument[] | null>(null);
+  const [saveFailure, setSaveFailure] = useState<{ documents: FileDocument[]; message: string } | null>(null);
+  const [saveAttempt, setSaveAttempt] = useState(0);
+  const savedDocumentsRef = useRef<FileDocument[] | null>(null);
+  const latestDocumentsRef = useRef(documents);
+  useLayoutEffect(() => { latestDocumentsRef.current = documents; }, [documents]);
+  const markSaved = useCallback((snapshot: FileDocument[]) => {
+    savedDocumentsRef.current = snapshot;
+    setSavedDocuments(snapshot);
+  }, []);
+  const persistedDocumentIds = useMemo(() => new Set(savedDocuments?.map(({ id }) => id)), [savedDocuments]);
+  const inFlightSaveRef = useRef<Promise<void> | null>(null);
+  const saveError = saveFailure?.documents === documents ? saveFailure.message : null;
+  const saveStatus: SaveStatus = hydrationStatus !== 'ready' || sameDocuments(documents, savedDocuments)
+    ? 'saved' : saveError ? 'error' : 'saving';
+  const retrySave = useCallback(() => {
+    setSaveFailure(null);
+    setSaveAttempt((attempt) => attempt + 1);
+  }, []);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -115,8 +134,8 @@ export const useDocumentStore = () => {
       try {
         const docs = await storageAdapter.getDocuments();
         if (!cancelled) {
+          markSaved(docs);
           setDocuments(docs);
-          setPersistedDocumentIds(new Set(docs.map((document) => document.id)));
           const searchFile = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('file') : null;
           const sessionFile = typeof window !== 'undefined' && window.sessionStorage ? window.sessionStorage.getItem(ACTIVE_FILE_KEY) : null;
           const localActiveFile = typeof window !== 'undefined' ? window.localStorage.getItem(ACTIVE_FILE_KEY) : null;
@@ -142,12 +161,20 @@ export const useDocumentStore = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [markSaved]);
 
   const handleRefreshDocuments = useCallback(async () => {
     try {
-      const remote = await storageAdapter.getDocuments();
-      setDocuments((current) => JSON.stringify(current) === JSON.stringify(remote) ? current : remote);
+      const startingDocuments = latestDocumentsRef.current;
+      const canRefresh = () => latestDocumentsRef.current === startingDocuments
+        && sameDocuments(startingDocuments, savedDocumentsRef.current);
+      if (!canRefresh()) return;
+
+      const remote = await storageAdapter.getDocuments(canRefresh);
+      if (!canRefresh()) return;
+      const next = JSON.stringify(startingDocuments) === JSON.stringify(remote) ? startingDocuments : remote;
+      markSaved(next);
+      setDocuments(next);
       setActiveFileId((currentActive) => {
         if (currentActive && !remote.some((d) => d.id === currentActive)) {
           return remote[0]?.id || '';
@@ -157,24 +184,35 @@ export const useDocumentStore = () => {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Scores could not be refreshed.');
     }
-  }, []);
+  }, [markSaved]);
 
-  // Auto-save effect: ONLY run after hydration is ready
   useEffect(() => {
-    if (hydrationStatus !== 'ready') return;
+    if (hydrationStatus !== 'ready' || sameDocuments(documents, savedDocumentsRef.current)) return;
+    let cancelled = false;
+    const timeout = window.setTimeout(async () => {
+      while (inFlightSaveRef.current) await inFlightSaveRef.current;
+      if (cancelled || sameDocuments(documents, savedDocumentsRef.current)) return;
 
-    setSaveStatus('saving');
-    const timeout = window.setTimeout(() => {
-      void storageAdapter.saveDocuments(documents)
-        .then(() => { setSaveStatus('saved'); setPersistedDocumentIds(new Set(documents.map((document) => document.id))); })
-        .catch((caught) => {
+      const save = storageAdapter.saveDocuments(documents)
+        .then(() => {
+          markSaved(documents);
+          setSaveFailure(null);
+        })
+        .catch((caught: unknown) => {
           console.error('Failed to auto-save documents:', caught);
-          setSaveStatus('error');
-        });
+          setSaveFailure({
+            documents,
+            message: caught instanceof Error ? caught.message : 'Changes could not be saved.',
+          });
+        })
+        .finally(() => { inFlightSaveRef.current = null; });
+      inFlightSaveRef.current = save;
     }, AUTOSAVE_DELAY_MS);
-
-    return () => window.clearTimeout(timeout);
-  }, [documents, hydrationStatus]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [documents, hydrationStatus, markSaved, saveAttempt]);
 
   useEffect(() => {
     if (activeFileId) {
@@ -774,6 +812,8 @@ export const useDocumentStore = () => {
     activeAnchor,
     setActiveAnchor,
     saveStatus,
+    saveError,
+    retrySave,
     loading,
     error,
     editingHistory,

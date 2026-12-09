@@ -89,6 +89,8 @@ The three regions share one row and never collide with each other or with the si
 
 No branding icon or wordmark appears in either the header or the rails; the application name lives only in the window/document title.
 
+A save failure exposes recovery actions from the global header, including a retry and saving the current workspace as a JSON draft.
+
 The Electron window and renderer document title are exactly `Chorale`. Save and build state capsules live in the global header so they remain continuously visible when scrolling through long musical scores.
 
 ## 3. Left work rail

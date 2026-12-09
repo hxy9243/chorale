@@ -10,6 +10,9 @@ interface HeaderProps {
   onToggleWaterfall?: () => void;
   activeFileName?: string;
   saveStatus?: 'saved' | 'saving' | 'error';
+  saveError?: string | null;
+  onRetrySave?: () => void;
+  onSaveDraft?: () => Promise<{ saved: boolean }>;
   canRenderScore?: boolean;
   hasPlayback?: boolean;
   canUndo?: boolean;
@@ -27,6 +30,9 @@ export const Header: React.FC<HeaderProps> = ({
   waterfallVisible = false,
   onToggleWaterfall,
   saveStatus,
+  saveError,
+  onRetrySave,
+  onSaveDraft,
   canRenderScore,
   hasPlayback,
   canUndo = false,
@@ -34,6 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
   onUndo,
   onRedo,
 }) => {
+  const [draftStatus, setDraftStatus] = React.useState('');
   const statusLabel = saveStatus === 'error' ? 'Save failed'
     : saveStatus === 'saving' ? 'Saving…'
       : canRenderScore && hasPlayback ? 'Music ready' : 'Music pending';
@@ -86,6 +93,24 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{statusLabel}</span>
             </span>
           </div>}
+          {saveStatus === 'error' && saveError && (
+            <details className="header-save-recovery">
+              <summary>Recover changes</summary>
+              <div className="header-save-recovery-panel">
+                <p>{saveError}</p>
+                <button type="button" onClick={() => { setDraftStatus(''); onRetrySave?.(); }}>Retry save</button>
+                <button type="button" onClick={async () => {
+                  setDraftStatus('');
+                  try {
+                    if ((await onSaveDraft?.())?.saved) setDraftStatus('Workspace draft saved.');
+                  } catch {
+                    setDraftStatus('Could not save the draft. Try again.');
+                  }
+                }}>Save workspace draft</button>
+                {draftStatus && <p role="status">{draftStatus}</p>}
+              </div>
+            </details>
+          )}
         </div>
       </div>
     </header>

@@ -10997,3 +10997,28 @@ body.is-resizing-col .editor-divider::before {
 .staff-sound-panel-host { position: fixed; z-index: calc(var(--z-tooltip) + 1); }
 .staff-sound-panel-host:empty { display: none; }
 .staff-sound-panel-host .voices-panel { position: relative; bottom: auto; right: auto; width: min(390px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); }
+
+.header-save-recovery { position: relative; font-size: .75rem; }
+.header-save-recovery summary { cursor: pointer; white-space: nowrap; }
+.header-save-recovery-panel {
+  position: absolute;
+  z-index: var(--z-float, 30);
+  right: 0;
+  top: calc(100% + .5rem);
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  width: min(18rem, 75vw);
+  padding: .75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-chip);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+}
+.header-save-recovery-panel p { flex-basis: 100%; margin: 0; }
+.header-save-recovery-panel button {
+  padding: .25rem .5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-chip);
+}
