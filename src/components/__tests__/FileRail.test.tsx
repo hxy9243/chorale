@@ -311,6 +311,36 @@ describe('FileRail Component', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('moves focus into file actions and navigates export without reordering the file', () => {
+    const onReorderDocument = vi.fn();
+    const onExportDocument = vi.fn();
+    render(<FileRail {...defaultProps} onReorderDocument={onReorderDocument} onExportDocument={onExportDocument} />);
+    const row = getFirstFileButton();
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
+    const duplicate = screen.getByRole('menuitem', { name: 'Duplicate' });
+    expect(document.activeElement).toBe(duplicate);
+    fireEvent.keyDown(duplicate, { key: 'ArrowDown' });
+    const exportItem = screen.getByRole('menuitem', { name: 'Export' });
+    expect(document.activeElement).toBe(exportItem);
+    fireEvent.keyDown(exportItem, { key: 'ArrowRight' });
+    const musicXml = screen.getByRole('menuitem', { name: /MusicXML/ });
+    expect(document.activeElement).toBe(musicXml);
+    fireEvent.keyDown(musicXml, { key: 'ArrowDown' });
+    const pdf = screen.getByRole('menuitem', { name: /PDF/ });
+    expect(document.activeElement).toBe(pdf);
+    fireEvent.click(pdf);
+    expect(onExportDocument).toHaveBeenCalledWith(doc1.id, 'pdf');
+    expect(onReorderDocument).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(row);
+
+    const trigger = screen.getByRole('button', { name: 'Actions for Bach Minuet' });
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('closes the context menu on Escape', () => {
     render(<FileRail {...defaultProps} />);
 

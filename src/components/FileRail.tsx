@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -28,6 +28,7 @@ import {
   FolderOpen,
   History,
   MessageSquare,
+  MoreHorizontal,
   PanelLeft,
   PanelLeftClose,
   Plus,
@@ -141,7 +142,8 @@ interface SortableFileItemProps {
   interfaceZoom: number;
   reducedMotion: boolean;
   onSelectDocument: (fileId: string) => void;
-  onContextMenu: (fileId: string, point: { clientX: number; clientY: number }) => void;
+  menuOpen: boolean;
+  onContextMenu: (fileId: string, point: { clientX: number; clientY: number }, trigger: HTMLElement) => void;
   onKeyboardReorder: (fileId: string, direction: -1 | 1) => void;
 }
 
@@ -154,6 +156,7 @@ const SortableFileItem: React.FC<SortableFileItemProps> = ({
   interfaceZoom,
   reducedMotion,
   onSelectDocument,
+  menuOpen,
   onContextMenu,
   onKeyboardReorder,
 }) => {
@@ -175,9 +178,12 @@ const SortableFileItem: React.FC<SortableFileItemProps> = ({
   });
   const normalizedTransform = normalizeSortableTransform(transform, interfaceZoom);
 
+  const selectRef = useRef<HTMLButtonElement>(null);
+  const title = document.scoreInfo.title || document.name;
+
   const handleContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
-    onContextMenu(document.id, { clientX: event.clientX, clientY: event.clientY });
+    if (selectRef.current) onContextMenu(document.id, event, selectRef.current);
   };
 
   const handleSelectKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -189,10 +195,10 @@ const SortableFileItem: React.FC<SortableFileItemProps> = ({
       event.preventDefault();
       onKeyboardReorder(document.id, 1);
     }
-    if (event.key === 'ContextMenu') {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
-      onContextMenu(document.id, { clientX: rect.left, clientY: rect.bottom });
+      onContextMenu(document.id, { clientX: rect.left, clientY: rect.bottom }, event.currentTarget);
     }
   };
 
@@ -210,14 +216,29 @@ const SortableFileItem: React.FC<SortableFileItemProps> = ({
     >
       <button
         type="button"
+        ref={selectRef}
         className={`file-item-select file-row ${active ? 'active' : ''}`}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelectDocument(document.id)}
-        aria-label={`Open ${document.scoreInfo.title || document.name}`}
+        aria-label={`Open ${title}`}
         aria-describedby={canReorder ? 'file-reorder-help' : undefined}
         onKeyDown={handleSelectKeyDown}
       >
         <FileItemText document={document} />
+      </button>
+      <button
+        type="button"
+        className="file-item-menu-trigger"
+        aria-label={`Actions for ${title}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onContextMenu(document.id, { clientX: rect.left, clientY: rect.bottom }, event.currentTarget);
+        }}
+      >
+        <MoreHorizontal size={16} aria-hidden="true" />
       </button>
     </div>
   );
@@ -234,7 +255,7 @@ interface FileItemContextMenuProps {
   onDuplicate: () => void;
   onExport: (format: ScoreExportFormat) => void;
   onDelete: () => void;
-  onClose: () => void;
+  onClose: (restoreFocus?: boolean) => void;
 }
 
 
@@ -255,16 +276,38 @@ const FileItemContextMenu: React.FC<FileItemContextMenuProps> = ({
   onClose,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const exportTriggerRef = useRef<HTMLButtonElement>(null);
+  const focusExportOption = useRef(false);
   const [submenuOpen, setSubmenuOpen] = useState(false);
   const document = documents.find((doc) => doc.id === fileId);
   const isActive = fileId === activeFileId;
+
+  useLayoutEffect(() => {
+    menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [fileId]);
+
+  useLayoutEffect(() => {
+    if (submenuOpen && focusExportOption.current) {
+      submenuRef.current?.querySelector('button')?.focus({ preventScroll: true });
+      focusExportOption.current = false;
+    }
+  }, [submenuOpen]);
+
+  const openExportFromKeyboard = () => {
+    if (submenuOpen) submenuRef.current?.querySelector('button')?.focus();
+    else {
+      focusExportOption.current = true;
+      setSubmenuOpen(true);
+    }
+  };
 
   useEffect(() => {
     if (!menuRef.current) return undefined;
 
     const handlePointerDown = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        onClose();
+        onClose(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -300,6 +343,32 @@ const FileItemContextMenu: React.FC<FileItemContextMenuProps> = ({
       role="menu"
       aria-label={`Actions for ${document.scoreInfo.title || document.name}`}
       onContextMenu={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement;
+        const withinExport = submenuRef.current?.contains(target);
+        if (event.key === 'Tab' || event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } else if (event.key === 'ArrowRight' && target === exportTriggerRef.current) {
+          event.preventDefault();
+          openExportFromKeyboard();
+        } else if (event.key === 'ArrowLeft' && withinExport) {
+          event.preventDefault();
+          setSubmenuOpen(false);
+          exportTriggerRef.current?.focus();
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          const scope = withinExport ? submenuRef.current : menuRef.current;
+          const items = Array.from(scope?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+            .filter((button) => withinExport || !submenuRef.current?.contains(button));
+          const index = items.indexOf(target as HTMLButtonElement);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          items[next]?.focus({ preventScroll: true });
+        }
+      }}
     >
       <div className="file-context-menu-heading">
         <span className="file-context-menu-title" title={document.scoreInfo.title || document.name}>
@@ -335,22 +404,25 @@ const FileItemContextMenu: React.FC<FileItemContextMenuProps> = ({
       <div
         className="file-context-menu-group"
         onMouseEnter={() => setSubmenuOpen(true)}
-        onMouseLeave={() => setSubmenuOpen(false)}
+        onMouseLeave={() => {
+          if (!submenuRef.current?.contains(menuRef.current?.ownerDocument.activeElement ?? null)) setSubmenuOpen(false);
+        }}
       >
         <button
           type="button"
           role="menuitem"
+          ref={exportTriggerRef}
           aria-haspopup="menu"
           aria-expanded={submenuOpen}
           className="file-context-menu-item file-context-menu-export"
-          onClick={() => setSubmenuOpen((open) => !open)}
+          onClick={openExportFromKeyboard}
         >
           <Download size={15} aria-hidden="true" />
           <span>Export</span>
           <ChevronRight size={13} aria-hidden="true" className="file-context-menu-chevron" />
         </button>
         {submenuOpen && (
-          <div className="file-context-menu-submenu" role="menu" aria-label="Export options">
+          <div ref={submenuRef} className="file-context-menu-submenu" role="menu" aria-label="Export options">
             <button
               type="button"
               role="menuitem"
@@ -444,6 +516,7 @@ export const FileRail: React.FC<FileRailProps> = ({
   ));
   const [searchQuery, setSearchQuery] = useState('');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const contextMenuTriggerRef = useRef<HTMLElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FileDocument | null>(null);
   const reducedMotion = typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
@@ -575,11 +648,16 @@ export const FileRail: React.FC<FileRailProps> = ({
     reorderByIndex(sourceFileId, targetIndex);
   };
 
-  const openContextMenu = (fileId: string, point: { clientX: number; clientY: number }) => {
+  const openContextMenu = (fileId: string, point: { clientX: number; clientY: number }, trigger: HTMLElement) => {
+    contextMenuTriggerRef.current = trigger;
     setContextMenu({ fileId, x: point.clientX, y: point.clientY });
   };
 
-  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  const closeContextMenu = useCallback((restoreFocus = true) => {
+    setContextMenu(null);
+    if (restoreFocus) contextMenuTriggerRef.current?.focus({ preventScroll: true });
+    contextMenuTriggerRef.current = null;
+  }, []);
 
   const handleContextOpen = () => {
     if (!contextMenu) return;
@@ -601,9 +679,7 @@ export const FileRail: React.FC<FileRailProps> = ({
     if (onExportDocument) {
       onExportDocument(fileId, format);
     }
-    setContextMenu(null);
   };
-
 
   const handleContextDelete = () => {
     if (!contextMenu) return;
@@ -611,7 +687,7 @@ export const FileRail: React.FC<FileRailProps> = ({
     if (target) {
       setDeleteTarget(target);
     }
-    setContextMenu(null);
+    closeContextMenu();
   };
 
   const handleConfirmDelete = () => {
@@ -809,6 +885,7 @@ export const FileRail: React.FC<FileRailProps> = ({
                     interfaceZoom={interfaceZoom}
                     reducedMotion={reducedMotion}
                     onSelectDocument={onSelectDocument}
+                    menuOpen={contextMenu?.fileId === document.id}
                     onContextMenu={openContextMenu}
                     onKeyboardReorder={(fileId, direction) => {
                       reorderByIndex(fileId, index + direction);
@@ -882,6 +959,7 @@ export const FileRail: React.FC<FileRailProps> = ({
 
       {contextMenu && (
         <FileItemContextMenu
+          key={contextMenu.fileId}
           fileId={contextMenu.fileId}
           x={contextMenu.x}
           y={contextMenu.y}

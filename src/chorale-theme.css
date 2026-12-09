@@ -5291,6 +5291,21 @@ body,
   cursor: grab;
 }
 
+.file-item-menu-trigger {
+  display: grid;
+  flex: 0 0 2rem;
+  min-height: 2rem;
+  place-items: center;
+  margin-inline-end: .25rem;
+  border-radius: var(--radius-chip);
+  color: var(--text-secondary);
+}
+.file-item-menu-trigger:hover,
+.file-item-menu-trigger[aria-expanded="true"] {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
 .file-item-actions {
   padding-inline-end: var(--space-xs);
 }
