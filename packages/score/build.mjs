@@ -35,7 +35,7 @@ async function compile(output) {
     outfile: join(output, 'browser.mjs'),
     platform: 'browser',
     minify: true,
-    legalComments: 'eof',
+    legalComments: 'external',
     banner: { js: `/* Generated from ${manifest.name}@${manifest.version}. See chorale-score-LICENSE.txt. */` },
     metafile: true,
     plugins: [{
@@ -66,7 +66,14 @@ async function compile(output) {
     const licenses = await Promise.all(licenseFiles.sort().map((name) => readFile(join(dependency, name), 'utf8')));
     notices.push(`${manifest.name}@${manifest.version}\n\n${licenses.join('\n')}`);
   }
-  await writeFile(join(output, 'browser-LICENSE.txt'), notices.join('\n\n---\n\n'));
+  const linkedNotices = join(output, 'browser.mjs.LEGAL.txt');
+  const sourceNotices = await readFile(linkedNotices, 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  if (sourceNotices.trim()) notices.push(sourceNotices.trim().replace(/[ \t]+$/gm, ''));
+  await writeFile(join(output, 'browser-LICENSE.txt'), notices.join('\n\n---\n\n') + '\n');
+  await rm(linkedNotices, { force: true });
 
   const require = createRequire(import.meta.url);
   const compiler = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
