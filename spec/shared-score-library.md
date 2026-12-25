@@ -42,11 +42,11 @@ Chorale owns the source for one versioned npm workspace package, `@chorale/score
 | `@chorale/score/print` | Render ABC and optional annotations as self-contained printable HTML. |
 | `@chorale/score/video` | Render frames for sheet and waterfall video. Applications own the encoding and save flow. |
 
-The structure and editing entries work without a DOM. Engraving, MusicXML conversion, and print use browser DOM APIs. For MusicXML import, the headless bridge provides its DOM and strict XML validation. Playback and rendering use explicit time and rendering contexts. React, Electron, the document store, and the MCP runtime belong to the application layer.
+The structure and editing entries work without a DOM. Written range operations reject compressed multi-measure rests until the caller expands them. Engraving, MusicXML conversion, and print use browser DOM APIs. For MusicXML import, the headless bridge provides its DOM and strict XML validation. Playback and rendering use explicit time and rendering contexts. React, Electron, the document store, and the MCP runtime belong to the application layer.
 
 ## File formats
 
-ABC remains the canonical editable source. The MusicXML entry uses the existing `abc-utils` ABC-to-XML converter and Chorale's normalization for pickup measures, split repeats, and multistaff duration. The reverse direction continues to use `@educandu/abc-tools` and returns conversion warnings. Files and disk paths are handled by the application. Online can attach score edition provenance to the exported document.
+ABC remains the canonical editable source. The MusicXML entry uses the existing `abc-utils` ABC-to-XML converter and Chorale's normalization for pickup measures, split repeats, and multistaff duration. The reverse direction continues to use `@educandu/abc-tools` and returns conversion warnings. The caller handles disk paths and can set decoded XML and manifest size limits for MXL imports. Online can attach score edition provenance to the exported document.
 
 The print entry consumes ABC, score metadata, and optional measure-anchored annotations. It shares the SVG system scanner with sheet video and uses paginated HTML with inline SVG. Electron produces PDF bytes. The browser opens the print dialog with the same HTML.
 

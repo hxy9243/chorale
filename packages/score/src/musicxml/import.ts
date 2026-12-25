@@ -1,5 +1,5 @@
 import { convertMusicXmlToAbc } from '@educandu/abc-tools';
-import { decodeMusicXml } from './decode.mjs';
+import { decodeMusicXml, type MusicXmlExtractionLimits } from './decode.mjs';
 
 /**
  * Ensures DOMParser is available (polyfilled for Vitest/Node environments if needed)
@@ -19,8 +19,14 @@ function getDOMParser(): DOMParser {
  * Extract raw MusicXML string from a file buffer or text.
  * Handles both plain XML (.xml, .musicxml) and zipped MusicXML (.mxl).
  */
-export async function extractMusicXml(fileOrBuffer: File | ArrayBuffer | string): Promise<string> {
+export async function extractMusicXml(
+  fileOrBuffer: File | ArrayBuffer | string,
+  limits?: MusicXmlExtractionLimits,
+): Promise<string> {
   if (typeof fileOrBuffer === 'string') {
+    if (limits?.maxXmlBytes !== undefined && new TextEncoder().encode(fileOrBuffer).byteLength > limits.maxXmlBytes) {
+      throw new RangeError(`MusicXML score exceeds the ${limits.maxXmlBytes} byte limit.`);
+    }
     return fileOrBuffer;
   }
 
@@ -28,7 +34,7 @@ export async function extractMusicXml(fileOrBuffer: File | ArrayBuffer | string)
     ? await fileOrBuffer.arrayBuffer()
     : fileOrBuffer;
 
-  return decodeMusicXml(arrayBuffer, (xml) => getDOMParser().parseFromString(xml, 'text/xml'));
+  return decodeMusicXml(arrayBuffer, (xml) => getDOMParser().parseFromString(xml, 'text/xml'), limits);
 }
 
 const MAX_XML_CACHE_SIZE = 50;

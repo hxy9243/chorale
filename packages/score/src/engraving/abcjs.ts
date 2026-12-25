@@ -1,29 +1,7 @@
 import abcjs from 'abcjs';
 import { restoreSourcePrograms } from './programs.js';
 
-/**
- * Produces structurally safe ABC while preserving source offsets.
- *
- * abcjs cannot apply a tempo change in one voice halfway through a sustained
- * note or rest in another voice. Removing body-level tempo changes keeps every
- * voice on the header tempo.
- *
- * abcjs also does not support inline `I:staff` changes. When one immediately
- * follows a decoration, abcjs parses the letters in "staff" as notes and adds
- * an invisible bar, shifting that voice in both engraving and synthesis.
- * Removing the unsupported directive leaves the notes on their declared staff
- * while preserving their rhythm.
- *
- * abcjs also crashes while engraving a tuplet whose first event is an
- * invisible rest (`(3x...`) because it tries to anchor the tuplet number to a
- * glyph that was intentionally not created. A visible rest has the same silent
- * duration and does create an anchor, so use one during engraving and hide that
- * synthetic glyph after rendering.
- *
- * This ABC is the common timing model for engraving and synthesis. Whitespace
- * preserves source offsets used by score selection.
- */
-const TUPLET_INVISIBLE_REST_PATTERN = /(\(\d(?::\d*){0,2}[ \t]*)x/g;
+const ABC_MUSIC_TOKEN = /"(?:\\.|[^"\\])*"?|%.*|![^!]*!|\+[^+]*\+|\[([A-Za-z]:[^\]]*)\]|(\(\d(?::\d*){0,2}[ \t]*)x|\b([ZX])(\d+)\b|([_^=]*[A-Ga-g][,']*)10(?=[^0-9]|$)/g;
 const HAIRPIN_DECORATION_PATTERN = /![<>][()]!/g;
 
 export interface PreparedAbcWithMap {
@@ -31,78 +9,75 @@ export interface PreparedAbcWithMap {
   toOriginalOffset: (offset: number) => number;
 }
 
-/**
- * Prepares ABC source for abcjs parsing, audio synthesis, and engraving.
- *
- * 1. Replaces unsupported inline directives (`[Q:...]`, `[I:staff ...]`) with spaces
- *    to preserve rhythm and exact character offsets.
- * 2. Rewrites invisible tuplet rests (`(3x...`) to visible rests (`(3z...`) to avoid
- *    abcjs layout crashes.
- * 3. Converts empty or whitespace-only lines in between to ABC comment lines (`%`) so
- *    that abcjs does not treat empty lines as premature tune terminators.
- *
- * Provides `toOriginalOffset` to accurately map any character offset in `prepared`
- * back to the original offset in `abc`.
- */
-export function prepareAbcWithMap(abc: string): PreparedAbcWithMap {
-  if (!abc) {
-    return { prepared: '', toOriginalOffset: (offset: number) => offset };
-  }
+export interface EngravingPreparationOptions {
+  /** Preserve the authored tempo changes when the host plays the engraved tune. */
+  preserveInlineTempo?: boolean;
+}
 
-  const sanitized = abc
-    .replace(
-      /\[Q:[^\]]+\]|\[I:staff\s+[+-]?\d+\]/gi,
-      (directive) => ' '.repeat(directive.length),
-    )
-    .replace(TUPLET_INVISIBLE_REST_PATTERN, '$1z');
-
-  // abcjs treats blank lines as the end of a tune.
-  // Converting blank lines in between to comment lines (%) allows abcjs to continue
-  // parsing across empty lines without terminating the tune.
-  const parts = sanitized.split(/(\r?\n)/);
+function prepareAbc(abc: string, { engraving = false, preserveInlineTempo = false } = {}) {
+  const parts = abc.split(/(\r?\n)/);
   const insertedIndices: number[] = [];
+  const syntheticRests = new Set<number>();
   let currentOffset = 0;
+  let expandedBars = 0;
+  let inText = false;
 
   for (let i = 0; i < parts.length; i += 2) {
     const line = parts[i];
-    const isTrailingEmpty = i === parts.length - 1 && line === '';
-    if (!isTrailingEmpty && /^\s*$/.test(line)) {
-      if (line.length > 0) {
-        // Line already contains whitespace: replace the first character with '%' to preserve length
-        parts[i] = '%' + line.slice(1);
-      } else {
-        // Completely empty line (0 characters): insert '%'
-        parts[i] = '%';
-        insertedIndices.push(currentOffset);
-      }
+    const blank = /^\s*$/.test(line) && !(i === parts.length - 1 && line === '');
+    if (/^[ \t]*%%begintext\b/i.test(line)) inText = true;
+    if (!inText && blank) {
+      if (line.length === 0) insertedIndices.push(currentOffset);
+      parts[i] = '%' + line.slice(1);
+    } else if (!inText && !/^[ \t]*[A-Za-z]:/.test(line)) {
+      let shift = 0;
+      parts[i] = line.replace(ABC_MUSIC_TOKEN, (token, field, tuplet, rest, count, longNote, index: number) => {
+        let replacement = token;
+        if (field && (/^I:staff\s+[+-]?\d+$/i.test(field) || (!preserveInlineTempo && /^Q:/i.test(field)))) {
+          replacement = ' '.repeat(token.length);
+        } else if (tuplet) {
+          syntheticRests.add(currentOffset + index + shift + tuplet.length);
+          replacement = tuplet + 'z';
+        } else if (engraving && rest) {
+          const length = Number(count);
+          expandedBars += length;
+          if (!Number.isSafeInteger(length) || expandedBars > 10_000) {
+            throw new Error('This score expands to too many measures to display (limit: 10,000 rest bars). The original source is unchanged.');
+          }
+          if (length > 1) replacement = Array(length).fill(rest).join('|');
+        } else if (engraving && longNote) {
+          replacement = `${longNote}8-${longNote}2`;
+        }
+        shift += replacement.length - token.length;
+        return replacement;
+      });
     }
-    currentOffset += parts[i].length;
-    if (i + 1 < parts.length) {
-      currentOffset += parts[i + 1].length;
-    }
+    if (/^[ \t]*%%endtext\b/i.test(line)) inText = false;
+    currentOffset += parts[i].length + (parts[i + 1]?.length ?? 0);
   }
 
-  const prepared = parts.join('');
+  return { prepared: parts.join(''), insertedIndices, syntheticRests };
+}
 
-  const toOriginalOffset = (offset: number): number => {
-    if (insertedIndices.length === 0) return offset;
-    let shift = 0;
-    for (const idx of insertedIndices) {
-      if (idx < offset) {
+/** Rewrites unsupported playback tokens while preserving offsets into the original source. */
+export function prepareAbcWithMap(abc: string): PreparedAbcWithMap {
+  const { prepared, insertedIndices } = prepareAbc(abc);
+  return {
+    prepared,
+    toOriginalOffset(offset: number) {
+      if (insertedIndices.length === 0) return offset;
+      let shift = 0;
+      for (const index of insertedIndices) {
+        if (index >= offset) break;
         shift++;
-      } else {
-        break;
       }
-    }
-    return Math.max(0, offset - shift);
+      return Math.max(0, offset - shift);
+    },
   };
-
-  return { prepared, toOriginalOffset };
 }
 
 export function prepareAbcForPlayback(abc: string): string {
-  if (!abc) return '';
-  return prepareAbcWithMap(abc).prepared;
+  return prepareAbc(abc).prepared;
 }
 
 /**
@@ -130,25 +105,8 @@ export function prepareAbcForAudio(abc: string): string {
  * 2. Rewrites unrepresentable odd note durations (e.g. 10 sixteenths / 5 eighths)
  *    into tied glyphs (A8-A2) for clean rendering without warning artifacts.
  */
-export function prepareAbcForEngraving(abc: string): string {
-  const prepared = prepareAbcForPlayback(abc);
-  let expandedBars = 0;
-  const withExpandedRests = prepared.replace(
-    /\b([ZX])(\d+)\b/g,
-    (_, restChar, countStr) => {
-      const count = Number(countStr);
-      expandedBars += count;
-      if (!Number.isSafeInteger(count) || expandedBars > 10_000) {
-        throw new Error('This score expands to too many measures to display (limit: 10,000 rest bars). The original source is unchanged.');
-      }
-      if (count <= 1) return `${restChar}${countStr}`;
-      return Array(count).fill(restChar).join('|');
-    },
-  );
-  return withExpandedRests.replace(
-    /([_^=]*[A-Ga-g][,']*)10(?=[^0-9]|$)/g,
-    '$18-$12',
-  );
+export function prepareAbcForEngraving(abc: string, options?: EngravingPreparationOptions): string {
+  return prepareAbc(abc, { ...options, engraving: true }).prepared;
 }
 
 type ParsedTupletElement = {
@@ -279,7 +237,7 @@ export function renderPlaybackScore(
   try {
     const prepared = prepareAbcForEngraving(source);
     const tunes = options ? abcjs.renderAbc(target, prepared, options) : abcjs.renderAbc(target, prepared);
-    hideSyntheticTupletRests(source, tunes);
+    hideSyntheticTupletRests(source, tunes, { engraving: true });
     configureAudioPlayback(source, tunes);
     tunes.forEach((tune) => tune.setTiming?.(tune.getBpm?.()));
     return tunes;
@@ -294,6 +252,7 @@ type EngravedSelectable = {
   absEl?: {
     abcelem?: {
       startChar?: number;
+      endChar?: number;
     };
   };
   svgEl?: SVGElement;
@@ -313,26 +272,22 @@ type TuneWithEngraver = abcjs.TuneObject & {
 export function hideSyntheticTupletRests(
   originalAbc: string,
   tunes: abcjs.TuneObject[] | null | undefined,
+  options?: EngravingPreparationOptions & { engraving?: boolean },
 ): void {
   if (!originalAbc || !tunes?.length) return;
 
-  const offsets = new Set<number>();
-  for (const match of originalAbc.matchAll(TUPLET_INVISIBLE_REST_PATTERN)) {
-    if (match.index !== undefined) {
-      // abcjs includes the tuplet marker in the first event's source range.
-      offsets.add(match.index);
-    }
-  }
-  if (offsets.size === 0) return;
+  const { syntheticRests } = prepareAbc(originalAbc, options);
+  if (syntheticRests.size === 0) return;
 
-  const { toOriginalOffset } = prepareAbcWithMap(originalAbc);
   for (const tune of tunes as TuneWithEngraver[]) {
     for (const selectable of tune.engraver?.selectables ?? []) {
-      const char = selectable.absEl?.abcelem?.startChar;
-      if (char === undefined) continue;
-      const mappedChar = toOriginalOffset(char);
-      if (!offsets.has(mappedChar) && !offsets.has(char)) continue;
-      hideSvgNode(selectable.svgEl);
+      const event = selectable.absEl?.abcelem;
+      if (event?.startChar === undefined || event.endChar === undefined) continue;
+      for (let index = event.startChar; index < event.endChar; index++) {
+        if (!syntheticRests.has(index)) continue;
+        hideSvgNode(selectable.svgEl);
+        break;
+      }
     }
   }
 }

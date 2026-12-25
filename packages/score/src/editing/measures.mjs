@@ -1,5 +1,5 @@
 import abcjs from 'abcjs';
-import { computeScoreMeasureMapping as sharedMeasureMapping } from '../structure/score-timing.mjs';
+import { computeScoreMeasureMapping as sharedMeasureMapping, UnsupportedScoreTimingError } from '../structure/score-timing.mjs';
 import { createVoiceResolver, isNotationOffset } from '../structure/abc-source.mjs';
 
 /**
@@ -410,10 +410,15 @@ export const parseVoicesAndMeasures = (abcSource) => {
     voices.set('1', []);
   }
 
+  let hasCompressedRests = false;
   try {
     const tunes = abcjs.parseOnly(abcSource);
     const tune = tunes?.[0];
     if (tune) {
+      hasCompressedRests = (tune.lines ?? []).some((line) => line.staff?.some((staff) =>
+        staff.voices?.some((voice) => voice.some((element) =>
+          (element.rest?.type === 'multimeasure' || element.rest?.type === 'invisible-multimeasure')
+          && Number(element.rest.text ?? 1) > 1))));
       const mapping = computeScoreMeasureMapping(tune, { voiceIdFor: createVoiceResolver(abcSource) });
       if (mapping && mapping.splitMeasures && mapping.splitMeasures.size > 0) {
         for (const measureList of voices.values()) {
@@ -438,7 +443,19 @@ export const parseVoicesAndMeasures = (abcSource) => {
     voiceDeclarations,
     directives,
     standaloneComments,
+    hasCompressedRests,
   };
+};
+
+const parseWrittenMeasures = (abcSource) => {
+  const parsed = parseVoicesAndMeasures(abcSource);
+  if (parsed.hasCompressedRests) {
+    throw new UnsupportedScoreTimingError(
+      'Expand compressed multi-measure rests before addressing written measures.',
+      'compressed_multimeasure_rests',
+    );
+  }
+  return parsed;
 };
 
 const appendLineMeasures = (measureList, text, inlineComment = '', pendingList = []) => {
@@ -529,7 +546,7 @@ const updateHeaderField = (headers, prefix, newValue) => {
 export const sliceMeasureRange = (abcSource, startMeasure, endMeasure, voiceId = null) => {
   const hasPickup = hasPickupMeasure(abcSource);
   const firstMeasureNumber = hasPickup ? 0 : 1;
-  const parsed = parseVoicesAndMeasures(abcSource);
+  const parsed = parseWrittenMeasures(abcSource);
   const { voices, voiceDeclarations } = parsed;
   let { headers } = parsed;
   const voiceEntries = Array.from(voices.entries());
@@ -587,6 +604,7 @@ export const sliceMeasureRange = (abcSource, startMeasure, endMeasure, voiceId =
   }
 
   const selectedVoices = [];
+  let measureCount = 0;
 
   for (const [id, measures] of voiceEntries) {
     if (voiceId && voiceId !== id) continue;
@@ -595,6 +613,7 @@ export const sliceMeasureRange = (abcSource, startMeasure, endMeasure, voiceId =
     const sliced = measures.slice(voiceStartIndex, voiceEndIndex);
 
     if (sliced.length > 0) {
+      measureCount = Math.max(measureCount, sliced.length);
       let voiceBody = sliced.map((m) => m.trim()).join('\n');
       if (isPolytonal && activeKeys.has(id)) {
         const voiceKey = activeKeys.get(id);
@@ -616,11 +635,11 @@ export const sliceMeasureRange = (abcSource, startMeasure, endMeasure, voiceId =
     }
   }
 
-  const selectedAbc = [headers, ...selectedVoices].filter(Boolean).join('\n\n');
+  const selectedAbc = [headers, ...selectedVoices].filter(Boolean).join('\n');
   return {
     headers,
     selectedAbc,
-    measureCount: Math.max(0, endMeasure - effectiveStart + 1),
+    measureCount,
   };
 };
 
@@ -630,7 +649,7 @@ export const sliceMeasureRange = (abcSource, startMeasure, endMeasure, voiceId =
 export const insertMeasures = (abcSource, targetMeasure, position = 'after', count = 1, abcContent = '') => {
   const hasPickup = hasPickupMeasure(abcSource);
   const firstMeasureNumber = hasPickup ? 0 : 1;
-  const parsed = parseVoicesAndMeasures(abcSource);
+  const parsed = parseWrittenMeasures(abcSource);
   const { headers, voices } = parsed;
   const defaultBar = abcContent || ' z4 |';
 
@@ -652,7 +671,7 @@ export const insertMeasures = (abcSource, targetMeasure, position = 'after', cou
 export const deleteMeasures = (abcSource, startMeasure, endMeasure) => {
   const hasPickup = hasPickupMeasure(abcSource);
   const firstMeasureNumber = hasPickup ? 0 : 1;
-  const parsed = parseVoicesAndMeasures(abcSource);
+  const parsed = parseWrittenMeasures(abcSource);
   const { headers, voices } = parsed;
   const effectiveStart = Math.max(startMeasure, firstMeasureNumber);
   const startIndex = Math.max(0, effectiveStart - firstMeasureNumber);
@@ -671,7 +690,7 @@ export const deleteMeasures = (abcSource, startMeasure, endMeasure) => {
 export const replaceMeasures = (abcSource, startMeasure, endMeasure, replacementAbc) => {
   const hasPickup = hasPickupMeasure(abcSource);
   const firstMeasureNumber = hasPickup ? 0 : 1;
-  const parsed = parseVoicesAndMeasures(abcSource);
+  const parsed = parseWrittenMeasures(abcSource);
   const { headers, voices } = parsed;
   const { voices: replacementVoices } = parseVoicesAndMeasures(replacementAbc);
   const effectiveStart = Math.max(startMeasure, firstMeasureNumber);

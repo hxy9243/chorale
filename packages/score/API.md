@@ -18,13 +18,13 @@ Runs in Node or the browser without a DOM. Editing functions return new source t
 - `getAbcCompletions(text, caret, voices?, explicit?)` returns a source range and candidate insertions, or `null`.
 - `parseAbcHeaderMetadata(abc)` returns title, composer, key, meter, and tempo data. `updateAbcHeaderMetadata(abc, changes)` returns updated ABC.
 - `validateKeySignature(value)`, `validateMeter(value)`, and `validateTempo(value)` return validation results for the requested header fields.
-- `sliceMeasureRange(abc, startMeasure, endMeasure, voiceId?)` returns headers, selected ABC, and measure count. `insertMeasures(abc, target, position?, count?, content?)`, `deleteMeasures(abc, start, end)`, and `replaceMeasures(abc, start, end, content)` operate on inclusive written measure ranges. `position` is `before` or `after`.
+- `sliceMeasureRange(abc, startMeasure, endMeasure, voiceId?)` returns headers, selected ABC, and measure count. `insertMeasures(abc, target, position?, count?, content?)`, `deleteMeasures(abc, start, end)`, and `replaceMeasures(abc, start, end, content)` operate on inclusive written measure ranges. `position` is `before` or `after`. Addressing scores with compressed multi-measure rests raises `UnsupportedScoreTimingError` with code `compressed_multimeasure_rests`. Expand those rests before addressing a range.
 
 ## Engraving
 
 ABC preparation is DOM-independent. SVG rendering and scanning require a document containing abcjs output.
 
-- `prepareAbcForEngraving(abc)` prepares visual rests and glyph durations. `renderPlaybackScore(container, abc, options)` engraves the score and prepares audio and timing. `hideSyntheticTupletRests(abc, tunes)` hides rests introduced solely for rendering.
+- `prepareAbcForEngraving(abc, { preserveInlineTempo }?)` prepares visual rests and glyph durations while preserving metadata, lyrics, and comments. Set `preserveInlineTempo: true` when the engraved tune must retain authored tempo changes. `renderPlaybackScore(container, abc, options)` engraves the score and prepares audio and timing. `hideSyntheticTupletRests(abc, tunes, options?)` hides rests introduced solely for rendering. Pass `{ engraving: true, preserveInlineTempo }` when the tunes were prepared with `prepareAbcForEngraving`.
 - `scanScoreSystems(root, firstMeasureNumber?)` returns `ScannedScoreSystem[]` with measure ranges and bounds. `extractBBoxFromElement(element)` reads SVG geometry when available.
 - `projectAnnotations(input)` projects annotations onto rendered measures. `packChordBadgeIntervals(badges)`, `requiredChordLaneCount(badges)`, `chordStaffSpacing()`, and `packAnnotationRailCards(cards, …)` support chord and annotation layouts. Their input and output records are in the entry's declarations.
 
@@ -47,7 +47,7 @@ Score time is measured in seconds at the score's authored tempo, independently o
 The high-level conversion functions require DOM parsing and serialization. The application supplies the bytes or text and decides how to save the result.
 
 - `exportToMusicXml({ abcSource, fallbackTitle? })` returns normalized MusicXML 4.0 text. Invalid or empty exports raise `ScoreExportError`.
-- `extractMusicXml(fileOrBuffer)` accepts a `File`, `ArrayBuffer`, or XML string. Byte input can be plain MusicXML or compressed MXL. It returns the score document as text.
+- `extractMusicXml(fileOrBuffer, limits?)` accepts a `File`, `ArrayBuffer`, or XML string. Byte input can be plain MusicXML or compressed MXL. It returns the score document as text. The optional `maxXmlBytes` and `maxContainerBytes` limits apply to decoded UTF-8 bytes, including streamed MXL entries.
 - `parseMusicXmlForImport(xml)` returns `{ abc, warnings }`. Preserve the warnings when presenting the resulting draft.
 - `normalizeMusicXml(xml)` applies Chorale's meter, pickup, split-repeat, and multistaff duration normalization.
 

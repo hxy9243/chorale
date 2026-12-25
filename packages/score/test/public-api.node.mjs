@@ -4,8 +4,8 @@ import abcjs from 'abcjs';
 import { JSDOM } from 'jsdom';
 import JSZip from 'jszip';
 import { buildScoreTiming, prepareAbcWithMap } from '@chorale/score/structure';
-import { getAbcCompletions, replaceMeasures, sliceMeasureRange } from '@chorale/score/editing';
-import { prepareAbcForEngraving, scanScoreSystems } from '@chorale/score/engraving';
+import { deleteMeasures, getAbcCompletions, insertMeasures, replaceMeasures, sliceMeasureRange } from '@chorale/score/editing';
+import { hideSyntheticTupletRests, prepareAbcForEngraving, scanScoreSystems } from '@chorale/score/engraving';
 import { scoreTimeline } from '@chorale/score/playback';
 import { indexNoteWindow, pianoKeys, visibleNotes } from '@chorale/score/waterfall';
 import { exportToMusicXml, extractMusicXml, parseMusicXmlForImport } from '@chorale/score/musicxml';
@@ -32,7 +32,21 @@ test('editing completes a decoration and replaces the specified bar', () => {
   assert.equal(getAbcCompletions('!fer', 4).items[0].insert, '!fermata!');
   const changed = replaceMeasures(abc, 2, 2, 'D4 |]');
   assert.match(sliceMeasureRange(changed, 1, 1).selectedAbc, /C4/);
-  assert.match(sliceMeasureRange(changed, 2, 2).selectedAbc, /D4/);
+  const result = sliceMeasureRange(changed, 2, 2);
+  assert.match(result.selectedAbc, /D4/);
+  const [tune] = abcjs.parseOnly(result.selectedAbc);
+  const [note] = tune.setUpAudio().tracks.flat().filter((event) => event.cmd === 'note');
+  assert.equal(note.pitch, 62);
+});
+
+test('editing fails closed when compressed rests make the written range ambiguous', () => {
+  const compressed = abc.replace('C4 | C4 |]', 'C4 | Z2 | D4 |]');
+  for (const operation of [
+    () => sliceMeasureRange(compressed, 3, 3),
+    () => insertMeasures(compressed, 3),
+    () => deleteMeasures(compressed, 3, 3),
+    () => replaceMeasures(compressed, 3, 3, 'F4 |'),
+  ]) assert.throws(operation, { code: 'compressed_multimeasure_rests' });
 });
 
 test('engraving prepares score text and identifies the rendered system', () => {
@@ -44,6 +58,29 @@ test('engraving prepares score text and identifies the rendered system', () => {
     assert.equal(systems.length, 1);
     assert.equal(systems[0].minMeasure, 1);
     assert.equal(systems[0].maxMeasure, 2);
+  } finally {
+    container.remove();
+  }
+});
+
+test('engraving preserves authored text and optional inline tempo', () => {
+  const source = abc.replace('Library check', 'Exercise A10 Z2')
+    .replace('C4 | C4 |]', 'C4 | [Q:1/4=60] "A10" D4 | E4 |] % Z2 A10');
+  const prepared = prepareAbcForEngraving(source, { preserveInlineTempo: true });
+  assert.equal(prepared, source);
+  const [tune] = abcjs.parseOnly(prepared);
+  tune.setTiming = () => [];
+  assert.ok(Math.abs(scoreTimeline(tune).duration - 10) < .001);
+});
+
+test('engraving hides a synthetic tuplet rest after expanded rest bars', () => {
+  const source = abc.replace('C4 | C4 |]', 'Z3 | C4 | (3xCD E2 |]');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const tunes = abcjs.renderAbc(container, prepareAbcForEngraving(source), { add_classes: true });
+    hideSyntheticTupletRests(source, tunes, { engraving: true });
+    assert.equal(container.querySelectorAll('.abcjs-rest[visibility="hidden"]').length, 1);
   } finally {
     container.remove();
   }
@@ -79,6 +116,17 @@ test('MusicXML imports the MXL rootfile and preserves pitch on re-export', async
   const roundTrip = exportToMusicXml({ abcSource: imported.abc });
   const score = new window.DOMParser().parseFromString(roundTrip, 'application/xml');
   assert.deepEqual([...score.querySelectorAll('note pitch step')].map((step) => step.textContent), ['C', 'C']);
+});
+
+test('MusicXML byte limits apply to the inflated manifest and score', async () => {
+  const zip = new JSZip();
+  zip.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="check.musicxml"/></rootfiles></container>');
+  zip.file('check.musicxml', '<score-partwise>' + ' '.repeat(32_000) + '</score-partwise>');
+  const bytes = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
+  assert.ok(bytes.byteLength < 1_000);
+  await assert.rejects(extractMusicXml(bytes, { maxXmlBytes: 1_000 }), /MusicXML score exceeds/);
+  await assert.rejects(extractMusicXml(bytes, { maxContainerBytes: 40 }), /MXL manifest exceeds/);
+  await assert.rejects(extractMusicXml('é', { maxXmlBytes: 1 }), /MusicXML score exceeds/);
 });
 
 test('print includes engraved systems and escapes annotation text', () => {

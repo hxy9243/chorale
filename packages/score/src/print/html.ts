@@ -121,7 +121,7 @@ export const generateScorePdfHtml = ({
         },
         add_classes: true,
       });
-      hideSyntheticTupletRests(abcSource, tunes);
+      hideSyntheticTupletRests(abcSource, tunes, { engraving: true });
     } catch (error) {
       throw new ScorePdfExportError('Failed to engrave score with abcjs.', error);
     }
