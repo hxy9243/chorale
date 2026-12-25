@@ -40,13 +40,22 @@ test('editing completes a decoration and replaces the specified bar', () => {
 });
 
 test('editing fails closed when compressed rests make the written range ambiguous', () => {
-  const compressed = abc.replace('C4 | C4 |]', 'C4 | Z2 | D4 |]');
-  for (const operation of [
-    () => sliceMeasureRange(compressed, 3, 3),
-    () => insertMeasures(compressed, 3),
-    () => deleteMeasures(compressed, 3, 3),
-    () => replaceMeasures(compressed, 3, 3, 'F4 |'),
-  ]) assert.throws(operation, { code: 'compressed_multimeasure_rests' });
+  for (const body of [
+    'C4 | Z2 | D4 |]',
+    'C4 |\n\nZ2 | D4 |]',
+    'C4 |\n  \nX2 | D4 |]',
+    'V:1 C4 | Z2 | D4 |]',
+  ]) {
+    const compressed = abc.replace('C4 | C4 |]', body);
+    for (const operation of [
+      () => sliceMeasureRange(compressed, 3, 3),
+      () => insertMeasures(compressed, 3),
+      () => deleteMeasures(compressed, 3, 3),
+      () => replaceMeasures(compressed, 3, 3, 'F4 |'),
+    ]) assert.throws(operation, { code: 'compressed_multimeasure_rests' });
+  }
+  const annotated = abc.replace('C4 | C4 |]', '"Z2" C4 | C4 |] % X2');
+  assert.doesNotThrow(() => replaceMeasures(annotated, 2, 2, 'F4 |]'));
 });
 
 test('engraving prepares score text and identifies the rendered system', () => {
@@ -74,15 +83,18 @@ test('engraving preserves authored text and optional inline tempo', () => {
 });
 
 test('engraving hides a synthetic tuplet rest after expanded rest bars', () => {
-  const source = abc.replace('C4 | C4 |]', 'Z3 | C4 | (3xCD E2 |]');
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  try {
-    const tunes = abcjs.renderAbc(container, prepareAbcForEngraving(source), { add_classes: true });
-    hideSyntheticTupletRests(source, tunes, { engraving: true });
-    assert.equal(container.querySelectorAll('.abcjs-rest[visibility="hidden"]').length, 1);
-  } finally {
-    container.remove();
+  for (const newline of ['\n', '\r\n', '\r']) {
+    const source = abc.replace('C4 | C4 |]', 'Z3 | C4 | (3xCD E2 |]').replaceAll('\n', newline);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      const tunes = abcjs.renderAbc(container, prepareAbcForEngraving(source), { add_classes: true });
+      hideSyntheticTupletRests(source, tunes, { engraving: true });
+      assert.equal(container.querySelectorAll('.abcjs-rest[visibility="hidden"]').length, 1);
+      assert.equal(container.querySelectorAll('.abcjs-note[visibility="hidden"]').length, 0);
+    } finally {
+      container.remove();
+    }
   }
 });
 

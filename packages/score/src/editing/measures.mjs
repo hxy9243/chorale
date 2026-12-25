@@ -1,6 +1,6 @@
 import abcjs from 'abcjs';
 import { computeScoreMeasureMapping as sharedMeasureMapping, UnsupportedScoreTimingError } from '../structure/score-timing.mjs';
-import { createVoiceResolver, isNotationOffset } from '../structure/abc-source.mjs';
+import { createVoiceResolver, isNotationOffset, prepareAbcWithMap } from '../structure/abc-source.mjs';
 
 /**
  * Pure JavaScript ABC measure operations: extraction, slicing, insertion, deletion, and replacement.
@@ -234,7 +234,7 @@ function getFirstTwoMeasureDurations(tune) {
 
 export const hasPickupMeasure = (abcSource) => {
   try {
-    const tunes = abcjs.parseOnly(abcSource);
+    const tunes = abcjs.parseOnly(prepareAbcWithMap(abcSource).prepared);
     const tune = tunes?.[0];
     if (!tune) return false;
     const durations = getFirstTwoMeasureDurations(tune);
@@ -309,7 +309,7 @@ const formatDirective = (text) => {
  * Handles both single-voice tunes and multi-voice tunes with V: headers.
  */
 export const parseVoicesAndMeasures = (abcSource) => {
-  const lines = abcSource.split(/\r?\n/);
+  const lines = abcSource.split(/\r\n?|\n/);
   const headers = [];
   const voices = new Map(); // voiceId -> array of measures
   const voiceDeclarations = new Map();
@@ -410,16 +410,12 @@ export const parseVoicesAndMeasures = (abcSource) => {
     voices.set('1', []);
   }
 
-  let hasCompressedRests = false;
   try {
-    const tunes = abcjs.parseOnly(abcSource);
-    const tune = tunes?.[0];
+    const source = lines.join('\n');
+    const { prepared, toOriginalOffset } = prepareAbcWithMap(source);
+    const [tune] = abcjs.parseOnly(prepared);
     if (tune) {
-      hasCompressedRests = (tune.lines ?? []).some((line) => line.staff?.some((staff) =>
-        staff.voices?.some((voice) => voice.some((element) =>
-          (element.rest?.type === 'multimeasure' || element.rest?.type === 'invisible-multimeasure')
-          && Number(element.rest.text ?? 1) > 1))));
-      const mapping = computeScoreMeasureMapping(tune, { voiceIdFor: createVoiceResolver(abcSource) });
+      const mapping = computeScoreMeasureMapping(tune, { voiceIdFor: createVoiceResolver(source, toOriginalOffset) });
       if (mapping && mapping.splitMeasures && mapping.splitMeasures.size > 0) {
         for (const measureList of voices.values()) {
           if (measureList.length === mapping.barToMeasure.length) {
@@ -443,13 +439,22 @@ export const parseVoicesAndMeasures = (abcSource) => {
     voiceDeclarations,
     directives,
     standaloneComments,
-    hasCompressedRests,
   };
 };
 
+// Inspect the same written fragments that edits will index. A parser can stop
+// early at a blank line or interpret an inline voice's text as voice options.
+function hasCompressedRest(measure) {
+  const tokens = measure.matchAll(/^[ \t]*[A-Za-z]:[^\r\n]*|"(?:\\.|[^"\\\r\n])*"?|%[^\r\n]*|![^!\r\n]*!|\+[^+\r\n]*\+|\[[A-Za-z]:[^\]\r\n]*\]|[ZX](\d+)/gm);
+  for (const [, count] of tokens) {
+    if (Number(count) > 1) return true;
+  }
+  return false;
+}
+
 const parseWrittenMeasures = (abcSource) => {
   const parsed = parseVoicesAndMeasures(abcSource);
-  if (parsed.hasCompressedRests) {
+  if ([...parsed.voices.values()].some((measures) => measures.some(hasCompressedRest))) {
     throw new UnsupportedScoreTimingError(
       'Expand compressed multi-measure rests before addressing written measures.',
       'compressed_multimeasure_rests',

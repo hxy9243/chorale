@@ -15,10 +15,11 @@ export interface EngravingPreparationOptions {
 }
 
 function prepareAbc(abc: string, { engraving = false, preserveInlineTempo = false } = {}) {
-  const parts = abc.split(/(\r?\n)/);
+  const parts = abc.split(/(\r\n?|\n)/);
   const insertedIndices: number[] = [];
   const syntheticRests = new Set<number>();
   let currentOffset = 0;
+  let parsedOffset = 0;
   let expandedBars = 0;
   let inText = false;
 
@@ -36,7 +37,7 @@ function prepareAbc(abc: string, { engraving = false, preserveInlineTempo = fals
         if (field && (/^I:staff\s+[+-]?\d+$/i.test(field) || (!preserveInlineTempo && /^Q:/i.test(field)))) {
           replacement = ' '.repeat(token.length);
         } else if (tuplet) {
-          syntheticRests.add(currentOffset + index + shift + tuplet.length);
+          syntheticRests.add(parsedOffset + index + shift + tuplet.length);
           replacement = tuplet + 'z';
         } else if (engraving && rest) {
           const length = Number(count);
@@ -54,6 +55,8 @@ function prepareAbc(abc: string, { engraving = false, preserveInlineTempo = fals
     }
     if (/^[ \t]*%%endtext\b/i.test(line)) inText = false;
     currentOffset += parts[i].length + (parts[i + 1]?.length ?? 0);
+    // abcjs counts CRLF and CR as one character in its parsed source ranges.
+    parsedOffset += parts[i].length + (i + 1 < parts.length ? 1 : 0);
   }
 
   return { prepared: parts.join(''), insertedIndices, syntheticRests };
@@ -253,6 +256,7 @@ type EngravedSelectable = {
     abcelem?: {
       startChar?: number;
       endChar?: number;
+      rest?: unknown;
     };
   };
   svgEl?: SVGElement;
@@ -282,7 +286,7 @@ export function hideSyntheticTupletRests(
   for (const tune of tunes as TuneWithEngraver[]) {
     for (const selectable of tune.engraver?.selectables ?? []) {
       const event = selectable.absEl?.abcelem;
-      if (event?.startChar === undefined || event.endChar === undefined) continue;
+      if (!event?.rest || event.startChar === undefined || event.endChar === undefined) continue;
       for (let index = event.startChar; index < event.endChar; index++) {
         if (!syntheticRests.has(index)) continue;
         hideSvgNode(selectable.svgEl);
