@@ -1,4 +1,5 @@
-import type { RationalDuration } from '../music/rational';
+import type { AnnotationBase as ScoreAnnotationBase, AnnotationKind, MeasureSpan, MusicalPosition, ScoreInfo } from '../../packages/score/src/print/types.js';
+export type { AnnotationKind, MeasureSpan, MusicalPosition, ScoreInfo } from '../../packages/score/src/print/types.js';
 
 export type { RationalDuration } from '../music/rational';
 
@@ -6,16 +7,6 @@ export type FileId = string;
 export type ChatThreadId = string;
 export type AnnotationId = string;
 export type RevisionNumber = number;
-
-export type MusicalPosition = {
-  measure: number;
-  offset: RationalDuration;
-};
-
-export type MeasureSpan = {
-  startMeasure: number;
-  endMeasure: number;
-};
 
 export type ScoreAnchor = MeasureSpan & {
   beat?: number;
@@ -27,25 +18,9 @@ export type ScoreAnchor = MeasureSpan & {
 };
 
 
-export type ScoreInfo = {
-  title?: string;
-  subtitle?: string;
-  composer?: string;
-  key?: string;
-  meter?: string;
-  tempoText?: string;
-  measures?: number;
-};
-
 export type AgentProfileId = 'general' | 'harmony' | 'voice-leading' | 'form-phrase';
 
-export type AnnotationKind = 'chord' | 'modulation' | 'voice-leading' | 'explanation';
-
-export type AnnotationBase = {
-  id: AnnotationId;
-  span: MeasureSpan;
-  label: string;
-  body: string;
+export type AnnotationBase = ScoreAnnotationBase & {
   source: 'user' | 'assistant';
   agentProfiles?: AgentProfileId[];
   createdAt: string;

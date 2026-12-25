@@ -1,6 +1,7 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // PDF.js decodes scanned CCITT/JBIG2/JPEG2000 images using these local files.
 // Preserve their names because the worker resolves them relative to wasmUrl.
@@ -10,6 +11,9 @@ const readPdfResource = (name: string) => readFileSync(new URL(`./node_modules/p
 
 // https://vite.dev/config/
 export default defineConfig({
+  resolve: {
+    alias: { '@chorale/score': fileURLToPath(new URL('./packages/score/src', import.meta.url)) },
+  },
   plugins: [
     {
       name: 'chorale-local-pdf-resources',

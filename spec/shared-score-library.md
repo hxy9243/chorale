@@ -1,16 +1,28 @@
 ---
 title: Shared Score Library
 description: Package boundaries and browser distribution for Chorale and Chorale Online.
-status: proposed
+status: implemented
 source_files:
   - package.json
   - packages/score/package.json
+  - packages/score/build.mjs
+  - packages/score/src/structure.ts
+  - packages/score/src/editing.ts
+  - packages/score/src/engraving.ts
+  - packages/score/src/playback.ts
+  - packages/score/src/waterfall.ts
+  - packages/score/src/musicxml.ts
+  - packages/score/src/print.ts
+  - packages/score/src/video.ts
+  - packages/score/src/browser.ts
+test_files:
+  - packages/score/test/public-api.node.mjs
 related_specs:
-  - abc-editor.md
-  - piano-waterfall.md
-  - playback-dock.md
-  - score-export.md
-  - score-video-export.md
+  - spec/abc-editor.md
+  - spec/piano-waterfall.md
+  - spec/playback-dock.md
+  - spec/score-export.md
+  - spec/score-video-export.md
 ---
 
 # Shared Score Library
@@ -40,6 +52,8 @@ The print entry consumes ABC, score metadata, and optional measure-anchored anno
 
 ## Distribution and verification
 
-Build ESM entries and pack the workspace to produce a versioned npm tarball. Desktop development uses workspace sources. Online generates its browser ESM from the tarball at build time and checks in the generated asset for its static server and standalone HTML preview. Use the same abcjs engine instance for library and reader rendering. Preserve license notices for bundled dependencies.
+Build ESM entries and pack the workspace to produce a versioned npm tarball. The Chorale renderer imports the package entries by name. Vite resolves those imports to workspace sources during desktop development and the application build. Online generates its browser ESM from the tarball at build time and checks in the generated asset for its static server and standalone HTML preview. Use the same abcjs engine instance for library and reader rendering. Preserve license notices for bundled dependencies.
 
-Use existing conversion, pagination, score timing, playback, and canvas tests to verify migrations through desktop callers. Verify the built package through Online's browser entry, offline preview build, and conversion tests.
+Run `npm run test:libraries` to build the package and test all eight public entries through their compiled imports. Use existing conversion, pagination, score timing, playback, and canvas tests to verify migrations through desktop callers. Verify the built package through Online's browser entry, offline preview build, and conversion tests.
+
+See the [library overview](../packages/score/README.md) and [API reference](../packages/score/API.md).

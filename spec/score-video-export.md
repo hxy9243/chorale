@@ -6,14 +6,14 @@ date: 2026-09-12
 updated: 2026-10-12
 status: "implemented"
 source_files:
-  - src/music/scoreSystemScanner.ts
-  - src/music/scoreVideoTimeline.ts
-  - src/music/scoreVideoRenderer.ts
+  - packages/score/src/engraving/systems.ts
+  - packages/score/src/video/timeline.ts
+  - packages/score/src/video/renderer.ts
   - src/music/scoreVideoRecorder.ts
-  - src/music/waterfallCanvasRenderer.ts
-  - src/music/waterfallVisuals.ts
-  - src/music/waterfallPlayback.ts
-  - src/utils/abcAudio.ts
+  - packages/score/src/waterfall/canvas.ts
+  - packages/score/src/waterfall/visuals.ts
+  - packages/score/src/playback/synth.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/chorale-theme.css
   - src/components/ScoreVideoExportModal.tsx
   - src/components/FileRail.tsx
@@ -28,6 +28,7 @@ test_files:
   - src/music/__tests__/waterfallVideoExtraction.test.ts
   - src/components/__tests__/FileRail.test.tsx
 related_specs:
+  - spec/shared-score-library.md
   - spec/score-export.md
   - spec/score-surface.md
   - spec/playback-dock.md
@@ -89,7 +90,7 @@ Allow musicians to export the active score as an MP4/WebM video suitable for sha
                                                  ──> Downloadable .webm / .mp4
 ```
 
-## 3. Timeline Engine (`src/music/scoreVideoTimeline.ts`)
+## 3. Timeline Engine (`packages/score/src/video/timeline.ts`)
 
 Pure TypeScript module with zero React or Electron dependencies.
 
@@ -156,7 +157,7 @@ Given $M$ systems extracted from the score:
   - Bounding box spans calculate symmetric headroom from the staff center based on the maximum reach above and below staff center (`Math.max(maxReachAbove, maxReachBelow) + extraPadding`), producing `uniformHeight = Math.max(140, halfHeight * 2)`. This provides generous vertical clearance for tempo text (such as "Allegro moderato"), annotations, and extreme high/low notes without clipping at the slice boundary.
 
 
-## 4. Canvas Video Renderer (`src/music/scoreVideoRenderer.ts`)
+## 4. Canvas Video Renderer (`packages/score/src/video/renderer.ts`)
 
 Pure rendering module for HTML5 Canvas (`OffscreenCanvas` or `HTMLCanvasElement`):
 - **Resolutions**:

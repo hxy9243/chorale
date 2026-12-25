@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { contactSparks, WATERFALL_TAIL_STOPS } from '../music/waterfallVisuals';
-import type { WaterfallPlayback } from '../music/waterfallPlayback';
-import { indexNoteWindow, noteGeometry, pianoKeys, pitchLabel, visibleNotes } from '../music/waterfallLayout';
+import type { WaterfallPlayback } from '@chorale/score/playback';
+import { indexNoteWindow, noteGeometry, pianoKeys, pitchLabel, visibleNotes } from '@chorale/score/waterfall';
 
 const WATERFALL_COLORS = ['soprano', 'alto', 'tenor', 'bass', 'fifth', 'sixth'].map((voice) => 'var(--voice-' + voice + '-night)');
 

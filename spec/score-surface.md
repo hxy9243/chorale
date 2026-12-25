@@ -20,11 +20,11 @@ source_files:
   - src/components/AnnotationEditor.tsx
   - src/music/abcPresentation.ts
   - src/music/scoreSnapshot.ts
-  - src/music/scorePdfExport.ts
-  - src/utils/abcMetadata.ts
+  - packages/score/src/print/html.ts
+  - packages/score/src/editing/metadata.ts
   - src/utils/scoreSceneSizing.ts
   - src/music/annotationLayout.ts
-  - src/utils/abcAudio.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/utils/repeatPlayback.ts
   - src/utils/autoScroll.ts
   - src/hooks/useInterfaceZoom.ts
@@ -50,6 +50,7 @@ test_files:
   - src/components/__tests__/AnnotationEditor.test.tsx
   - src/music/__tests__/annotationLayout.test.ts
 related_specs:
+  - spec/shared-score-library.md
   - spec/design.md
   - spec/score-drafting.md
   - spec/playback-dock.md
@@ -237,7 +238,7 @@ The `ScoreMetadataHeader` component provides visual display and inline editing f
   - Meters validate standard time signatures and common/cut time symbols (`validateMeter`).
   - Tempos validate BPM values within bounds (20–500 BPM) and note-value prefixes (`validateTempo`).
 - **Add field menu:** A subtle `+` button in the attribution row opens a dropdown to add optional header fields (Subtitle, Composer, Lyricist/Author, Origin, Rhythm).
-- **Non-destructive synchronization:** `updateAbcHeaderMetadata` in `src/utils/abcMetadata.ts` modifies header fields in the first tune's header section without touching musical notes, voice blocks, lyrics, or comments.
+- **Non-destructive synchronization:** `updateAbcHeaderMetadata` in `packages/score/src/editing/metadata.ts` modifies header fields in the first tune's header section without touching musical notes, voice blocks, lyrics, or comments.
 - **Bi-directional updates:** Changes to ABC code (via file import, ABC editor, or agent) immediately update `ScoreMetadataHeader` fields; editing headers in `ScoreMetadataHeader` immediately updates ABC code, increments document revisions, triggers autosave, and re-renders the score.
 
 ## 9. Multimeasure rest and engraving pre-processing

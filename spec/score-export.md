@@ -6,9 +6,9 @@ date: 2026-08-22
 updated: 2026-09-17
 status: "implemented"
 source_files:
-  - src/music/musicXmlExport.ts
-  - src/music/musicXmlNormalization.ts
-  - src/music/scorePdfExport.ts
+  - packages/score/src/musicxml/export.ts
+  - packages/score/src/musicxml/normalize.ts
+  - packages/score/src/print/html.ts
   - src/components/FileRail.tsx
   - src/hooks/useScoreExport.ts
   - src/utils/fileSave.ts
@@ -24,6 +24,7 @@ test_files:
   - src/components/__tests__/FileRail.test.tsx
   - src/hooks/__tests__/useScoreExport.test.ts
 related_specs:
+  - spec/shared-score-library.md
   - spec/score-video-export.md
   - spec/score-surface.md
   - spec/file-workspace-architecture.md
@@ -54,19 +55,19 @@ Let a musician export a score to interchange and presentation formats from a rig
 ### 3.1 MusicXML Pipeline (ABC → MusicXML)
 
 - Conversion: **`abc-utils`** (`abc2xml(abc, { fallbackTitle })`).
-- Normalization: **`normalizeMusicXml`** (`src/music/musicXmlNormalization.ts`) pre-export pass:
+- Normalization: **`normalizeMusicXml`** (`packages/score/src/musicxml/normalize.ts`) pre-export pass:
   - **Meter & Duration Tracking:** Computes the expected duration for every measure across all parts and staves based on the active time signature and divisions.
   - **Pickup & Intentional Partial Measure Protection:** Normalization detects intentional partial measures (anacrusis marked with `implicit="yes"` or `number="0"`, split repeat fragments across repeat barlines, opening partial measures followed by full measures, and complementary final measures). For these measures, `expectedDuration` is set to the maximum duration of transcribed notes (`maxDur`), preventing unwanted rest padding or synthetic decomposition.
   - **Occurrence-Indexed Measure Keys:** Multi-part synchronization indexes measures using unique occurrence keys (`${measureNumber}#${occurrenceCount}`, e.g., `7#0`, `7#1`). This ensures split repeat measures sharing the same number (`number="7"`) across repeat boundaries do not overwrite staves or drop measure nodes during DOM reconciliation.
   - **Missing Measure & Voice Infilling:** Synchronizes all parts against the master sequence of measure occurrences; empty measures in silent staves/voices are padded with whole-measure rests (`<rest measure="yes"/>`).
   - **Durational Rest Decomposition:** In non-pickup, full-meter measures, partially filled measures/voices are padded with durational rests decomposed into standard musical note values (whole, half, quarter, eighth, etc. with `<dot/>`) to complete the expected meter duration.
   - **Multi-Voice & Multi-Staff Synchronization:** Inserts `<backup>` elements of exact expected duration between consecutive voices and ensures no invalid trailing backups exist after the final voice of the measure.
-- Pure module: `src/music/musicXmlExport.ts`. Zero React/Electron dependencies.
+- Pure module: `packages/score/src/musicxml/export.ts`. Zero React/Electron dependencies.
 - Output: a normalized MusicXML `<score-partwise>` document string that passes standard validation (MuseScore, Sibelius, music21) without incomplete measure errors.
 
 ### 3.2 PDF Pipeline (Score & Annotation Rendering via Option E)
 
-- Pure generator: `src/music/scorePdfExport.ts` converts a `FileDocument` (ABC source, score metadata, and annotations) into a standalone, self-contained printable HTML document.
+- Pure generator: `packages/score/src/print/html.ts` converts a `FileDocument` (ABC source, score metadata, and annotations) into a standalone, self-contained printable HTML document.
 - **Option E Architecture (Row-Based System Slicing):**
   - Scores are rendered into system slices (`.abcjs-l0`, `.abcjs-l1`, ...).
   - Each system slice forms a horizontal row with its associated range annotations:

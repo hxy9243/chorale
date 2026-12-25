@@ -6,10 +6,10 @@ date: 2026-09-20
 updated: 2026-10-24
 status: "implemented"
 source_files:
-  - shared/score-timing.mjs
-  - shared/score-timing.d.mts
-  - shared/abc-source.mjs
-  - shared/abc-source.d.mts
+  - packages/score/src/structure/score-timing.mjs
+  - packages/score/src/structure/score-timing.d.mts
+  - packages/score/src/structure/abc-source.mjs
+  - packages/score/src/structure/abc-source.d.mts
   - src/music/scoreSnapshot.ts
   - src/music/abcPresentation.ts
   - server/daemon-mutations.mjs
@@ -36,6 +36,7 @@ test_files:
   - test/cli-runtime.node.mjs
   - test/codex-package.node.mjs
 related_specs:
+  - spec/shared-score-library.md
   - spec/deterministic-analysis-core.md
   - spec/codex-plugin.md
   - spec/mcp-server-redesign.md
