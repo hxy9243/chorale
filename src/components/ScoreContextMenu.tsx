@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { menuPosition } from '../../packages/workspace/workspace.mjs';
 import { Code, MessageSquare, Music2, Play, Plus, Repeat, StickyNote } from 'lucide-react';
 import type { ScoreAnchor } from '../types/document';
 import { formatAnchorLabel } from '../utils/anchor';
@@ -34,10 +35,10 @@ export function ScoreContextMenu({ x, y, anchor, interfaceZoom, surfaceRef, avai
     const menu = ref.current;
     if (!menu) return;
     const bounds = menu.getBoundingClientRect();
-    setPoint({
-      left: Math.max(8, Math.min(x / zoom, (window.innerWidth - bounds.width) / zoom - 8)),
-      top: Math.max(8, Math.min(y / zoom, (window.innerHeight - bounds.height) / zoom - 8)),
-    });
+    setPoint(menuPosition({
+      x, y, width: bounds.width, height: bounds.height,
+      viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, zoom,
+    }));
     menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const outside = (event: Event) => {
       if (!menu.contains(event.target as Node)) onClose();
@@ -65,7 +66,7 @@ export function ScoreContextMenu({ x, y, anchor, interfaceZoom, surfaceRef, avai
   }, [x, y, zoom, surfaceRef, onClose]);
 
   return createPortal(
-    <div ref={ref} className="file-context-menu score-context-menu" style={point}
+    <div ref={ref} className="file-context-menu score-context-menu chorale-context-surface" style={point}
       role="menu" aria-label="Selection actions"
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {

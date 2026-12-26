@@ -1,0 +1,44 @@
+/* Pane controls shared by the Chorale workspace and Online Studio. */
+.chorale-sheet-scroll {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.chorale-pane-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.chorale-pane-divider[aria-orientation="vertical"], .is-resizing-col { cursor: col-resize; }
+.chorale-pane-divider[aria-orientation="horizontal"], .is-resizing-row { cursor: row-resize; }
+:is(.is-resizing-row, .is-resizing-col) { user-select: none; }
+
+.chorale-pane-divider > span {
+  align-self: center;
+  width: 3px;
+  height: 32px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--signal-sound, #e2805f);
+  opacity: .55;
+}
+
+.chorale-pane-divider[aria-orientation="horizontal"] > span { width: 32px; height: 3px; }
+.chorale-pane-divider:is(:hover, :active, :focus-visible) > span { opacity: 1; }
+
+.chorale-context-surface {
+  position: fixed;
+  max-height: calc(100dvh - 16px);
+}

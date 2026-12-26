@@ -19,7 +19,7 @@
     "package": "npm run package:codex && npm run package:antigravity",
     "lint": "oxlint",
     "test": "node --test test/*.node.mjs && vitest run && npm run test:libraries",
-    "test:libraries": "npm test --workspace @chorale/score",
+    "test:libraries": "npm test --workspace @chorale/score --workspace @chorale/workspace",
     "test:mcp": "node --test test/*.node.mjs",
     "test:unit": "vitest run",
     "preview": "vite preview",
@@ -105,6 +105,7 @@
     "abc-utils"
   ],
   "workspaces": [
-    "packages/score"
+    "packages/score",
+    "packages/workspace"
   ]
 }
