@@ -1,3 +1,4 @@
+import { measureHighlightBounds } from '@chorale/score/engraving';
 import type { AnalysisDisplay, AnalysisFinding } from '../analysis/types';
 import { parseMeterBeatGrid } from '../music/meterPosition';
 import { keepAnalysisFinding } from '../analysis/scoreAnalysis';
@@ -23,7 +24,7 @@ import {
   type MeasureOccurrence,
   type PlaybackPosition,
 } from '../utils/repeatPlayback';
-import { createPlaybackFollow } from '../../packages/workspace/workspace.mjs';
+import { attachSheetWheelZoom, clampSheetZoom, createPlaybackFollow } from '../../packages/workspace/workspace.mjs';
 import { AnnotationEditor } from './AnnotationEditor';
 import { ScoreContextMenu, type ScoreContextAction } from './ScoreContextMenu';
 import { AnnotationOverlay, type AnnotationRailGeometry } from './AnnotationOverlay';
@@ -47,154 +48,6 @@ const anchorScrollBehavior = (): ScrollBehavior => (
     ? 'auto'
     : 'smooth'
 );
-
-type SvgBounds = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
-const isInterferingElement = (element: Element): boolean => {
-  const classes = element.classList;
-  return (
-    classes.contains('abcjs-dynamics')
-    || classes.contains('abcjs-decoration')
-    || classes.contains('abcjs-hairpin')
-    || classes.contains('abcjs-annotation')
-    || classes.contains('abcjs-chord')
-    || classes.contains('abcjs-tempo')
-    || classes.contains('abcjs-part')
-    || classes.contains('abcjs-lyric')
-    || classes.contains('abcjs-slur')
-    || classes.contains('abcjs-tie')
-    || classes.contains('abcjs-ending')
-    || classes.contains('abcjs-measure-highlight')
-    || classes.contains('abcjs-measure-hit-area')
-    || classes.contains('chorale-line-measure-number')
-    || classes.contains('chorale-above-staff-content')
-  );
-};
-
-const resolveMeasureLineClass = (
-  elements: readonly SVGGraphicsElement[],
-): string | undefined => {
-  // 1. Prefer barlines belonging to this measure
-  for (const element of elements) {
-    if (element.classList.contains('abcjs-bar')) {
-      const lineClass = Array.from(element.classList).find((className) => /^abcjs-l\d+$/.test(className));
-      if (lineClass) return lineClass;
-    }
-  }
-  // 2. Prefer notes or rests belonging to this measure
-  for (const element of elements) {
-    if (element.classList.contains('abcjs-note') || element.classList.contains('abcjs-rest')) {
-      const lineClass = Array.from(element.classList).find((className) => /^abcjs-l\d+$/.test(className));
-      if (lineClass) return lineClass;
-    }
-  }
-  // 3. Prefer non-interfering structural elements
-  for (const element of elements) {
-    if (!isInterferingElement(element)) {
-      const lineClass = Array.from(element.classList).find((className) => /^abcjs-l\d+$/.test(className));
-      if (lineClass) return lineClass;
-    }
-  }
-  // 4. Fallback to any lineClass on elements
-  return elements
-    .flatMap((element) => Array.from(element.classList))
-    .find((className) => /^abcjs-l\d+$/.test(className));
-};
-
-const measureHighlightBounds = (
-  container: HTMLDivElement,
-  measureIndex: number,
-  elements: SVGGraphicsElement[],
-): SvgBounds => {
-  const lineClass = resolveMeasureLineClass(elements);
-
-  // Filter elements to this measure's system line when known, so decorations (e.g. hairpins)
-  // that started on or crossed from another system line are completely ignored.
-  const lineElements = lineClass
-    ? elements.filter((element) => element.classList.contains(lineClass))
-    : elements;
-
-  // Clean elements exclude interfering decorations, hairpins, annotations, chords, voltas, etc.
-  const cleanElements = lineElements.filter((element) => !isInterferingElement(element));
-  const fallbackElements = cleanElements.length > 0
-    ? cleanElements
-    : lineElements.length > 0
-      ? lineElements
-      : elements;
-
-  const contentBoxes = fallbackElements.map((element) => element.getBBox());
-  const contentLeft = Math.min(...contentBoxes.map((box) => box.x));
-  const contentTop = Math.min(...contentBoxes.map((box) => box.y));
-  const contentRight = Math.max(...contentBoxes.map((box) => box.x + box.width));
-  const contentBottom = Math.max(...contentBoxes.map((box) => box.y + box.height));
-
-  const endBarBoxes = (lineClass ? lineElements : elements)
-    .filter((element) => element.classList.contains('abcjs-bar'))
-    .map((element) => element.getBBox());
-
-  const staffBoxes = lineClass
-    ? Array.from(container.querySelectorAll<SVGGraphicsElement>(`.abcjs-staff.${lineClass}`))
-      .filter((element) => typeof element.getBBox === 'function')
-      .map((element) => element.getBBox())
-    : [];
-
-  const previousBarSelector = lineClass
-    ? `.abcjs-mm${measureIndex - 1}.abcjs-bar.${lineClass}`
-    : `.abcjs-mm${measureIndex - 1}.abcjs-bar`;
-  const previousBarBoxes = measureIndex > 0
-    ? Array.from(container.querySelectorAll<SVGGraphicsElement>(previousBarSelector))
-      .filter((element) => typeof element.getBBox === 'function')
-      .map((element) => element.getBBox())
-    : [];
-
-  const endingBarLeft = endBarBoxes.length > 0
-    ? Math.max(...endBarBoxes.map((box) => box.x))
-    : null;
-
-  const openingBarBoxes = endingBarLeft === null
-    ? []
-    : endBarBoxes.filter((box) => box.x + box.width < endingBarLeft - 1);
-
-  const left = openingBarBoxes.length > 0
-    ? Math.max(...openingBarBoxes.map((box) => box.x + box.width))
-    : previousBarBoxes.length > 0
-      ? Math.max(...previousBarBoxes.map((box) => box.x + box.width))
-      : staffBoxes.length > 0
-        ? Math.min(...staffBoxes.map((box) => box.x))
-        : contentLeft;
-
-  const right = endingBarLeft !== null
-    ? endingBarLeft
-    : staffBoxes.length > 0
-      ? Math.max(...staffBoxes.map((box) => box.x + box.width))
-      : contentRight;
-
-  // Prefer staff lines for vertical boundaries so decorations above/below staff never stretch height.
-  // Fall back to barlines, then contentBoxes if staff lines are absent.
-  const verticalBoxes = staffBoxes.length > 0
-    ? staffBoxes
-    : endBarBoxes.length > 0
-      ? endBarBoxes
-      : contentBoxes;
-  const top = Math.min(...verticalBoxes.map((box) => box.y));
-  const bottom = Math.max(...verticalBoxes.map((box) => box.y + box.height));
-
-  if (right <= left || bottom <= top) {
-    return {
-      x: left < right ? left : contentLeft,
-      y: top < bottom ? top : contentTop,
-      width: Math.max(1, right > left ? right - left : contentRight - contentLeft),
-      height: Math.max(1, bottom > top ? bottom - top : contentBottom - contentTop),
-    };
-  }
-
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
 
 const resolveClickedMeasure = (
   abcElem: { measureNumber?: number } | null | undefined,
@@ -686,7 +539,7 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
   }, [annotationEditor, annotations]);
 
   const handleZoomChange = React.useCallback((newZoom: number) => {
-    const clamped = Math.max(50, Math.min(200, newZoom));
+    const clamped = clampSheetZoom(newZoom);
     if (onZoomChange) {
       onZoomChange(clamped);
     } else {
@@ -786,28 +639,7 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
   useEffect(() => {
     const element = cardRef.current;
     if (!element) return;
-    let wheelFrame: number | null = null;
-    let pendingSteps = 0;
-
-    const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        pendingSteps += e.deltaY < 0 ? 1 : -1;
-        if (wheelFrame !== null) return;
-        wheelFrame = window.requestAnimationFrame(() => {
-          wheelFrame = null;
-          const steps = pendingSteps;
-          pendingSteps = 0;
-          handleZoomChange(currentZoomRef.current + steps * 10);
-        });
-      }
-    };
-
-    element.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      element.removeEventListener('wheel', handleWheel);
-      if (wheelFrame !== null) window.cancelAnimationFrame(wheelFrame);
-    };
+    return attachSheetWheelZoom(element, (steps) => handleZoomChange(currentZoomRef.current + steps * 10));
   }, [handleZoomChange]);
 
   const measureOccurrencesRef = useRef<MeasureOccurrence[]>([]);

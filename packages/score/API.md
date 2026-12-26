@@ -25,6 +25,7 @@ Runs in Node or the browser without a DOM. Editing functions return new source t
 ABC preparation is DOM-independent. SVG rendering and scanning require a document containing abcjs output.
 
 - `prepareAbcForEngraving(abc, { preserveInlineTempo }?)` prepares visual rests and glyph durations while preserving metadata, lyrics, and comments. Set `preserveInlineTempo: true` when the engraved tune must retain authored tempo changes. `renderPlaybackScore(container, abc, options)` engraves the score and prepares audio and timing. `hideSyntheticTupletRests(abc, tunes, options?)` hides rests introduced solely for rendering. Pass `{ engraving: true, preserveInlineTempo }` when the tunes were prepared with `prepareAbcForEngraving`.
+- `measureHighlightBounds(root, barIndex, elements)` returns SVG coordinates for a rendered measure fragment using the staff and barline geometry. Pass the elements for that bar fragment on one system.
 - `scanScoreSystems(root, firstMeasureNumber?)` returns `ScannedScoreSystem[]` with measure ranges and bounds. `extractBBoxFromElement(element)` reads SVG geometry when available.
 - `projectAnnotations(input)` projects annotations onto rendered measures. `packChordBadgeIntervals(badges)`, `requiredChordLaneCount(badges)`, `chordStaffSpacing()`, and `packAnnotationRailCards(cards, …)` support chord and annotation layouts. Their input and output records are in the entry's declarations.
 

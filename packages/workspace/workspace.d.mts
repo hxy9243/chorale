@@ -27,3 +27,26 @@ export function createPlaybackFollow(viewport: HTMLElement, isPlaying: () => boo
   reset(): void;
   dispose(): void;
 };
+
+export type SnapTarget = 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'bottom-left' | 'top-right' | 'bottom-right';
+export const SPLIT_SNAP_GRID: readonly number[];
+export const PANE_SNAP_TARGETS: readonly (readonly [SnapTarget | null, string])[];
+export function paneSnapTarget(shell: HTMLElement | null, clientX: number, clientY: number, split: boolean): SnapTarget | null;
+export function paneSnapLabel(target: SnapTarget, split: boolean): string;
+export function paneSnapLayout(target: SnapTarget): 'rows' | 'columns' | 'split-left' | 'split-right';
+export function paneLayoutAfterSnap<T extends string>(pane: T, target: SnapTarget, sequence: readonly T[]): {
+  layout: 'rows' | 'columns' | 'split-left' | 'split-right';
+  order: T[];
+};
+export function createPaneTabDrag<T extends string>(options: {
+  getShell: () => HTMLElement | null;
+  getPaneCount: () => number;
+  onPreview: (pane: T | null, target: SnapTarget | null) => void;
+  onDrop: (pane: T, target: SnapTarget) => void;
+}): {
+  begin(event: Pick<PointerEvent, 'button' | 'clientX' | 'clientY' | 'pointerId' | 'target'>, tab: HTMLElement, pane: T): void;
+  cancel(reset?: boolean): void;
+};
+
+export function clampSheetZoom(zoom: number): number;
+export function attachSheetWheelZoom(surface: HTMLElement, applySteps: (steps: number) => void): () => void;

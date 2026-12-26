@@ -1,5 +1,6 @@
 import { animateScrollTo, calculateCenterScrollTop } from './scroll.mjs';
 export * from './scroll.mjs';
+export * from './pane-drag.mjs';
 
 export function beginPanelResize(event, target, { direction, size, clamp, onResize, onFinish }) {
   if (event.button > 0) return () => {};
@@ -96,5 +97,30 @@ export function createPlaybackFollow(viewport, isPlaying) {
       reset();
       for (const name of manualEvents) viewport.removeEventListener(name, pauseFollow);
     },
+  };
+}
+
+export const clampSheetZoom = (zoom) => Math.max(50, Math.min(200, zoom));
+
+export function attachSheetWheelZoom(surface, applySteps) {
+  const view = surface.ownerDocument.defaultView;
+  let frame = null;
+  let steps = 0;
+  function wheel(event) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    steps -= Math.sign(event.deltaY);
+    if (frame !== null) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = null;
+      const pending = steps;
+      steps = 0;
+      if (pending) applySteps(pending);
+    });
+  }
+  surface.addEventListener('wheel', wheel, { passive: false });
+  return () => {
+    surface.removeEventListener('wheel', wheel);
+    if (frame !== null) view.cancelAnimationFrame(frame);
   };
 }

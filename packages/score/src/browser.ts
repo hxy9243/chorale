@@ -1,8 +1,8 @@
-export { prepareAbcForEngraving, hideSyntheticTupletRests, scanScoreSystems } from './engraving.js';
+export { prepareAbcForEngraving, hideSyntheticTupletRests, scanScoreSystems, measureHighlightBounds } from './engraving.js';
 export {
   parseAbcHeaderMetadata, updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './editing.js';
-export { buildScoreTiming, createVoiceResolver, prepareAbcWithMap } from './structure.js';
+export { buildScoreTiming, computeScoreMeasureMapping, createVoiceResolver, prepareAbcWithMap } from './structure.js';
 export { extractMusicXml, exportToMusicXml, parseMusicXmlForImport } from './musicxml.js';
 export { scoreTimeline } from './playback.js';
 export { generateScorePdfHtml, printScoreHtml } from './print.js';

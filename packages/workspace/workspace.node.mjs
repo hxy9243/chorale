@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beginPanelResize, menuPosition } from './workspace.mjs';
+import { beginPanelResize, menuPosition, paneLayoutAfterSnap, paneSnapTarget } from './workspace.mjs';
 
 test('resizing ignores other pointers, clamps the active pointer and cleans up', () => {
   const view = new EventTarget();
@@ -24,4 +24,16 @@ test('resizing ignores other pointers, clamps the active pointer and cleans up',
 test('context menu stays inside the viewport at interface zoom', () => {
   assert.deepEqual(menuPosition({ x: 600, y: 460, width: 200, height: 180,
     viewportWidth: 750, viewportHeight: 500, zoom: 1.25 }), { left: 432, top: 248 });
+});
+
+test('pane drag separates split corners from the center and keeps the other panes in sequence', () => {
+  const shell = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 800 }) };
+  assert.equal(paneSnapTarget(shell, 100, 70, true), 'top-left');
+  assert.equal(paneSnapTarget(shell, 500, 70, true), 'top');
+  assert.equal(paneSnapTarget(shell, 500, 400, true), null);
+  assert.equal(paneSnapTarget(shell, 1001, 100, true), null);
+  assert.equal(paneSnapTarget(shell, 100, 70, false), 'top');
+  assert.deepEqual(paneLayoutAfterSnap('sheet', 'bottom-right', ['sheet', 'editor', 'waterfall']), {
+    layout: 'split-right', order: ['editor', 'sheet', 'waterfall'],
+  });
 });

@@ -126,6 +126,7 @@ This document specifies rendering, layout, interaction, and accessibility behavi
 - Reverse selection normalizes to `startMeasure <= endMeasure`.
 - Mid-measure repeats (split measures): when a repeat barline occurs mid-measure such that the bar before the repeat and the pickup bar after the repeat sum to the nominal meter duration, both fragments share the same measure number. The subsequent complete bar advances to the next measure number.
 - Selecting a split measure creates a highlight rectangle (`.abcjs-measure-highlight`) over all constituent bar fragments of that measure, including fragments residing on different system lines across line breaks.
+- The desktop and browser consumers use the shared engraving geometry to bound measure highlights.
 - Each selected measure receives a highlight rectangle (`.abcjs-measure-highlight`), including across system wraps.
 - Highlight geometry accurately computes measure bounding boxes strictly from measure wall boundaries (opening barline right edge / staff start to closing barline left edge / staff end; system staff top to bottom).
 - Interfering decorative and annotation elements (hairpins, dynamics, ABC text annotations, slurs, ties, chords, voltas) are excluded when calculating measure bounding boxes and system line identity so they never distort selection boundaries.

@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import JSZip from 'jszip';
 import { buildScoreTiming, prepareAbcWithMap } from '@chorale/score/structure';
 import { deleteMeasures, getAbcCompletions, insertMeasures, replaceMeasures, sliceMeasureRange } from '@chorale/score/editing';
-import { hideSyntheticTupletRests, prepareAbcForEngraving, scanScoreSystems } from '@chorale/score/engraving';
+import { hideSyntheticTupletRests, measureHighlightBounds, prepareAbcForEngraving, scanScoreSystems } from '@chorale/score/engraving';
 import { scoreTimeline } from '@chorale/score/playback';
 import { indexNoteWindow, pianoKeys, visibleNotes } from '@chorale/score/waterfall';
 import { exportToMusicXml, extractMusicXml, parseMusicXmlForImport } from '@chorale/score/musicxml';
@@ -173,4 +173,20 @@ test('browser package shares written measures and validated metadata edits', asy
   } finally {
     delete globalThis.ABCJS;
   }
+});
+
+test('measure bounds span the complete system staff height', () => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  function graphic(className, x, y, width, height) {
+    const element = document.createElementNS(svg.namespaceURI, 'path');
+    element.setAttribute('class', className);
+    element.getBBox = () => ({ x, y, width, height });
+    svg.append(element);
+    return element;
+  }
+  graphic('abcjs-staff abcjs-l1', 12, 150, 100, 0);
+  graphic('abcjs-staff abcjs-l1', 12, 270, 100, 0);
+  const note = graphic('abcjs-note abcjs-mm4 abcjs-l1', 28, 160, 7, 70);
+  const bar = graphic('abcjs-bar abcjs-mm4 abcjs-l1', 64, 155, 1, 104);
+  assert.deepEqual(measureHighlightBounds(svg, 4, [note, bar]), { x: 12, y: 150, width: 52, height: 120 });
 });

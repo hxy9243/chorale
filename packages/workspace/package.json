@@ -1,6 +1,6 @@
 {
   "name": "@chorale/workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -10,6 +10,6 @@
     },
     "./styles.css": "./workspace.css"
   },
-  "files": ["workspace.mjs", "workspace.d.mts", "workspace.css", "scroll.mjs"],
+  "files": ["workspace.mjs", "workspace.d.mts", "workspace.css", "scroll.mjs", "pane-drag.mjs"],
   "scripts": { "test": "node --test workspace.node.mjs" }
 }
