@@ -157,3 +157,20 @@ test('video maps a frame through intro, score, and outro phases', () => {
   assert.equal(timeline.getFrameState(2).scoreState.scoreTimeSec, 1);
   assert.equal(timeline.getFrameState(5.5).phase, 'outro');
 });
+
+test('browser package shares written measures and validated metadata edits', async () => {
+  globalThis.ABCJS = abcjs;
+  try {
+    const browser = await import('@chorale/score/browser');
+    const meter = browser.validateMeter('3/4');
+    assert.equal(meter.valid, true);
+    const revised = browser.updateAbcHeaderMetadata(abc, { meter: meter.value });
+    assert.equal(browser.parseAbcHeaderMetadata(revised).meter, '3/4');
+    const { prepared, toOriginalOffset } = browser.prepareAbcWithMap(revised);
+    const [tune] = abcjs.parseOnly(prepared);
+    const timing = browser.buildScoreTiming(tune, { voiceIdFor: browser.createVoiceResolver(revised, toOriginalOffset) });
+    assert.equal(timing.mapping.totalMeasures, 2);
+  } finally {
+    delete globalThis.ABCJS;
+  }
+});

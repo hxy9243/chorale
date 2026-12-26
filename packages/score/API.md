@@ -65,4 +65,4 @@ The high-level conversion functions require DOM parsing and serialization. The a
 
 ## Static browser entry
 
-`@chorale/score/browser` supplies the combined browser-facing APIs used by Chorale Online. It bundles conversion dependencies and uses the host's `globalThis.ABCJS`. Load abcjs before importing it. Serve `dist/browser-LICENSE.txt` with the browser asset.
+`@chorale/score/browser` supplies the combined browser-facing APIs used by Chorale Online. It exposes score structure and source mapping for browser editors, plus metadata parsing, validation, and updates. It bundles conversion dependencies and uses the host's `globalThis.ABCJS`. Load abcjs before importing it. Serve `dist/browser-LICENSE.txt` with the browser asset.
