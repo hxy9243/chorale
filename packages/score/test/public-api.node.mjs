@@ -652,3 +652,28 @@ test('clamps sub-128th tuplet notes for engraving before wrap without crashing c
     container.remove();
   }
 });
+
+test('preserves barlines with percent in quoted chords, drops {x} grace rests, and closes grace braces crossing bars', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',
+    'V:1 treble',
+    '"Cii%65" C2 D2 | ({=e} d\' d\'/4){x}b/4{x}g/4{x}e/4 (g/f/- f/4e/d/4) | TG2{FG | F/ z/8 f/8Tf/4 c2{Bc) |(B} f3 |]',
+    'V:2 bass',
+    'C,4 | C,4 | C,4 | C,4 | C,4 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, source, { add_classes: true });
+    const barCounts = [];
+    for (const group of tune.engraver?.staffgroups ?? []) {
+      for (let vi = 0; vi < group.voices.length; vi++) {
+        barCounts[vi] = (barCounts[vi] ?? 0) + group.voices[vi].children.filter((el) => el.type === 'bar').length;
+      }
+    }
+    assert.deepEqual(barCounts, [5, 5]);
+    assert.match(container.textContent ?? '', /Cii％65/);
+  } finally {
+    container.remove();
+  }
+});

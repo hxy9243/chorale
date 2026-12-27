@@ -6,8 +6,78 @@ const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(
 // note-group prefixes; placing one after decorations, annotations, grace notes,
 // or '(' turns ']' into a phantom bar_invisible.
 const inlineFieldPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\{[^}\n]*\}|y|\((?![1-9]))+)(?<field>\[(?:K|Q|M|L):[^\]\n]*\])/gi;
+// abcjs treats an unescaped '%' inside quoted annotations/chords as a line
+// comment (dropping the rest of the line, including barlines). Fullwidth '％'
+// matches abcjs's own '\%' rendering while keeping source lengths identical.
+const quotedPercentToken = /%[^\n]*|"(?:\\.|[^"\\])*"/g;
+// abcjs does not support invisible grace rests '{x}'; it drops the braces and
+// emits a phantom quarter-note invisible rest that breaks measure alignment.
+const invisibleGraceRestToken = /%[^\n]*|"(?:\\.|[^"\\])*"|\{x\}/g;
 // abcjs crashes in createBeam when a closing slur ')' appears inside grace braces.
 const graceClosingSlurToken = /%[^\n]*|"(?:\\.|[^"\\])*"|\{([^}\n]*)\)\}/g;
+const graceBraceScanToken = /%[^\n]*|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{|\}|\|/g;
+
+function repairUnclosedGraceBraces(line: string): string {
+  if (!line.includes('{') && !line.includes('}')) return line;
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  let openBrace: number | null = null;
+  let lastContentEnd: number | null = null;
+
+  for (const match of line.matchAll(graceBraceScanToken)) {
+    const token = match[0];
+    const index = match.index ?? 0;
+    if (token === '{') {
+      openBrace = index;
+      lastContentEnd = null;
+    } else if (token === '}') {
+      if (openBrace !== null) {
+        openBrace = null;
+        lastContentEnd = null;
+      } else {
+        // Stray unmatched closing brace (e.g. from a grace group split across a barline).
+        edits.push({ start: index, end: index + 1, text: ' ' });
+      }
+    } else if (token === '|' && openBrace !== null) {
+      // Find the end of the grace pitches inside openBrace..index (before any trailing ')'/decorations/spaces).
+      const inner = line.slice(openBrace + 1, index);
+      const stripped = inner.replace(/(?:[ \t)]|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|"(?:\\.|[^"\\])*")*$/, '');
+      const closeAt = openBrace + 1 + stripped.length;
+      if (closeAt < index && stripped.trim().length > 0) {
+        // Consume one trailing space before '|' if available so character lengths stay unchanged.
+        const spaceBeforeBar = line[index - 1] === ' ' || line[index - 1] === '\t' ? index - 1 : -1;
+        if (spaceBeforeBar >= closeAt) {
+          edits.push({ start: closeAt, end: spaceBeforeBar + 1, text: '}' + line.slice(closeAt, spaceBeforeBar) });
+        } else {
+          edits.push({ start: closeAt, end: closeAt, text: '}' });
+        }
+      } else if (lastContentEnd === null) {
+        edits.push({ start: openBrace, end: openBrace + 1, text: ' ' });
+      }
+      openBrace = null;
+      lastContentEnd = null;
+    } else if (openBrace !== null && !token.startsWith('%')) {
+      lastContentEnd = index + token.length;
+    }
+  }
+
+  if (openBrace !== null) {
+    // Grace brace still unclosed at end of line (e.g. trailing '| %684' comment).
+    const inner = line.slice(openBrace + 1);
+    const stripped = inner.replace(/(?:%[^\n]*|[ \t)]|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|"(?:\\.|[^"\\])*")*$/, '');
+    const closeAt = openBrace + 1 + stripped.length;
+    if (stripped.trim().length > 0) {
+      edits.push({ start: closeAt, end: closeAt, text: '}' });
+    }
+  }
+
+  if (edits.length === 0) return line;
+  edits.sort((a, b) => b.start - a.start || b.end - a.end);
+  let out = line;
+  for (const edit of edits) {
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  }
+  return out;
+}
 
 const INTER_TUPLET_PREFIX = /^\(2:2:1(?:[ \t()]+|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\})*$/;
 export const TRAILING_GRACE_DURATION = 1e-4;
@@ -43,17 +113,35 @@ export interface ParsedTuneLines {
 export function prepareCompatibleAbc(abc: string) {
   const tuplets = new Map<number, ExtendedTuplet>();
   let inText = false;
+  let outDelta = 0;
   const notation = abc.replace(/\r\n?/g, '\n').replace(/^[^\n]+/gm, (line, lineOffset: number) => {
     if (/^[ \t]*%%begintext\b/i.test(line)) inText = true;
     if (/^[ \t]*%%endtext\b/i.test(line)) inText = false;
     if (inText || /^[ \t]*[A-Za-z]:/.test(line)) return line;
 
-    let normalized = line.includes(')}')
-      ? line.replace(graceClosingSlurToken, (token, inner?: string) => (
-        inner !== undefined ? `{${inner}})` : token
+    let normalized = (line.includes('%') && line.includes('"'))
+      ? line.replace(quotedPercentToken, (token) => (
+        token.startsWith('"')
+          ? token.replace(/\\.|%/g, (ch) => (ch === '%' ? '\uFF05' : ch))
+          : token
       ))
       : line;
 
+    normalized = normalized.includes('{x}')
+      ? normalized.replace(invisibleGraceRestToken, (token) => (token === '{x}' ? '   ' : token))
+      : normalized;
+
+    normalized = normalized.includes(')}')
+      ? normalized.replace(graceClosingSlurToken, (token, inner?: string) => (
+        inner !== undefined ? `{${inner}})` : token
+      ))
+      : normalized;
+
+    if (normalized.includes('{') || normalized.includes('}')) {
+      normalized = repairUnclosedGraceBraces(normalized);
+    }
+
+    const lineOutStart = lineOffset + outDelta;
     normalized = normalized.replace(notationToken, (...args) => {
       const token: string = args[0];
       const offset: number = args.at(-3);
@@ -71,7 +159,7 @@ export function prepareCompatibleAbc(abc: string) {
       if (Math.max(fields.written, fields.played, fields.count) <= 9 && fields.written >= 2) return token;
       if (!Number.isSafeInteger(fields.count) || fields.count > 10_000 ||
           !Number.isSafeInteger(fields.written) || !Number.isSafeInteger(fields.played)) return token;
-      tuplets.set(lineOffset + offset, fields);
+      tuplets.set(lineOutStart + offset, fields);
       // abcjs only reads one digit per field. A neutral one-event marker
       // locates the first parsed event without introducing extra barlines.
       return '(2:2:1'.padEnd(token.length);
@@ -88,6 +176,7 @@ export function prepareCompatibleAbc(abc: string) {
       }
     }
 
+    outDelta += normalized.length - line.length;
     return normalized;
   });
   return { notation, tuplets };
