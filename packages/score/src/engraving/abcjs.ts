@@ -619,6 +619,114 @@ function clampSub128thEngravingDurations(tune: abcjs.TuneObject): void {
   }
 }
 
+/**
+ * abcjs's drawGlissando logs "Glissando Element not set." and forgets to return
+ * when !~(! and !~)! are unpaired on a rendered line (for example across a
+ * barline that wrap breaks into a new system, or across a '$' break), then
+ * crashes reading anchor*.heads[0]. Keep glissandos balanced within a single
+ * measure and clear cross-bar or unpaired markers for engraving only.
+ */
+function stripCrossBarGlissandos(notation: string): string {
+  if (!notation.includes('!~(') && !notation.includes('!~)')) return notation;
+  const blankRanges: Array<[number, number]> = [];
+  const tokenPattern = /%[^\n]*|"(?:\\.|[^"\\])*"|\||\$|\n|!~\(!|!~\)!/g;
+  let openStarts: number[] = [];
+  for (const m of notation.matchAll(tokenPattern)) {
+    const tok = m[0];
+    const idx = m.index ?? 0;
+    if (tok === '!~(!') {
+      openStarts.push(idx);
+    } else if (tok === '!~)!') {
+      if (openStarts.length > 0) openStarts.pop();
+      else blankRanges.push([idx, idx + tok.length]);
+    } else if (tok === '|' || tok === '$' || tok === '\n') {
+      for (const s of openStarts) blankRanges.push([s, s + 4]);
+      openStarts = [];
+    }
+  }
+  for (const s of openStarts) blankRanges.push([s, s + 4]);
+  if (blankRanges.length === 0) return notation;
+  const chars = notation.split('');
+  for (const [s, e] of blankRanges) {
+    for (let i = s; i < e; i++) chars[i] = ' ';
+  }
+  return chars.join('');
+}
+
+function splitOversizedTupletRests(
+  notation: string,
+  tunes: abcjs.TuneObject[],
+  tuplets: ReadonlyMap<number, { written: number; played: number; count: number }>,
+  syntheticRests: Set<number>,
+): { edits: TextEdit[]; tupletOverrides: Map<number, { written: number; played: number; count: number } | null> } {
+  const edits: TextEdit[] = [];
+  const tupletOverrides = new Map<number, { written: number; played: number; count: number } | null>();
+  const defaultLengthMatch = notation.match(/^[ \t]*L:[ \t]*(\d+)[ \t]*\/[ \t]*(\d+)/m);
+  const unit = defaultLengthMatch ? Number(defaultLengthMatch[1]) / Number(defaultLengthMatch[2]) : 1 / 8;
+  const maxUnits = Math.max(1, Math.round(1 / unit));
+
+  for (const tune of tunes) {
+    for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+      for (const staff of line.staff ?? []) {
+        for (const voice of staff?.voices ?? []) {
+          let activeTuplet: { startChar: number; extra: number } | null = null;
+          let remaining = 0;
+          for (const event of voice ?? []) {
+            if (event.el_type !== 'note' || event.rest?.type === 'spacer') continue;
+            if (event.startTriplet && event.tripletMultiplier !== undefined && event.startChar !== undefined) {
+              activeTuplet = { startChar: event.startChar, extra: 0 };
+              remaining = event.tripletR ?? event.startTriplet;
+            }
+            if (activeTuplet && event.rest && event.duration && event.duration > 1 + 1e-6 && event.startChar !== undefined && event.endChar !== undefined) {
+              const frag = notation.slice(event.startChar, event.endChar);
+              const m = frag.match(/([zx])(\d+)(?![0-9/])/);
+              if (m) {
+                const total = Number(m[2]);
+                const restChar = event.rest?.type === 'invisible' ? 'z' : m[1];
+                if (Number.isSafeInteger(total) && total > maxUnits) {
+                  const pieces: string[] = [];
+                  let rem = total;
+                  while (rem > 0) {
+                    const chunk = Math.min(rem, maxUnits);
+                    pieces.push(chunk === 1 ? restChar : `${restChar}${chunk}`);
+                    rem -= chunk;
+                  }
+                  const replaced = frag.slice(0, m.index) + pieces.join('') + frag.slice((m.index ?? 0) + m[0].length);
+                  edits.push({ start: event.startChar, end: event.endChar, text: replaced });
+                  if (event.rest?.type === 'invisible') {
+                    // Mark every emitted chunk position (before remap, startChar..endChar covers the original span).
+                    syntheticRests.add(event.startChar + (m.index ?? 0));
+                  }
+                  activeTuplet.extra += pieces.length - 1;
+                }
+              }
+            }
+            if (remaining > 0) {
+              remaining--;
+              if (remaining === 0) {
+                if (activeTuplet && activeTuplet.extra > 0) {
+                  const winStart = Math.max(0, activeTuplet.startChar - 256);
+                  const prefix = notation.slice(winStart, activeTuplet.startChar);
+                  const tm = prefix.match(TUPLET_MARKER_BEFORE);
+                  const absStart = tm && tm.index !== undefined ? winStart + tm.index : undefined;
+                  if (absStart !== undefined) {
+                    const ext = tuplets.get(absStart);
+                    if (ext) {
+                      tupletOverrides.set(absStart, { ...ext, count: ext.count + activeTuplet.extra });
+                    }
+                  }
+                }
+                activeTuplet = null;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return { edits, tupletOverrides };
+}
+
 export function renderEngravedScore(
   target: HTMLElement,
   source: string,
@@ -629,8 +737,9 @@ export function renderEngravedScore(
   // Provide anchors and clamp sub-128th durations before abcjs measures
   // candidate line wraps, which happens before its afterParsing hook.
   // Work in abcjs's LF-normalized coordinates.
-  const { notation, tuplets } = prepareCompatibleAbc(prepared);
-  const needsRestPass = notation.includes('x') && /\(\d/.test(notation);
+  const { notation: compatNotation, tuplets } = prepareCompatibleAbc(prepared);
+  const notation = stripCrossBarGlissandos(compatNotation);
+  const needsRestPass = /[xz]/.test(notation) && /\(\d/.test(notation);
   const needsDurationPass = mayContainSub128thNote(notation);
   const edits: TextEdit[] = [];
   let workingTuplets = new Map(tuplets);
@@ -651,7 +760,7 @@ export function renderEngravedScore(
               const key = `${staffIndex}:${voiceIndex}`;
               for (const event of voice ?? []) {
                 if (event.startTriplet) active.add(key);
-                if (active.has(key) && event.rest?.type === 'invisible' && event.startChar !== undefined && event.endChar !== undefined) {
+                if (active.has(key) && event.rest?.type === 'invisible' && !(event.duration && event.duration > 1 + 1e-6) && event.startChar !== undefined && event.endChar !== undefined) {
                   const fragment = notation.slice(event.startChar, event.endChar);
                   const tokens = fragment.matchAll(/"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(x)/g);
                   for (const match of tokens) {
@@ -667,6 +776,12 @@ export function renderEngravedScore(
             }
           }
         }
+      }
+      const oversized = splitOversizedTupletRests(notation, preParsed, tuplets, workingRests);
+      edits.push(...oversized.edits);
+      for (const [offset, override] of oversized.tupletOverrides) {
+        if (override === null) workingTuplets.delete(offset);
+        else workingTuplets.set(offset, override);
       }
     }
     if (needsDurationPass) {

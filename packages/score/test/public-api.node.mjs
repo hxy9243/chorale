@@ -659,6 +659,31 @@ test('clamps sub-128th tuplet notes for engraving before wrap without crashing c
   }
 });
 
+test('collapses rest-only chords, hoists shortcut decorations before inline fields, strips cross-bar glissandos, and splits oversized tuplet rests', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',
+    'U:S=!segno!', 'U:O=!coda!',
+    'V:1 treble',
+    '[xx] [xxx]/2 x/2 [xx]2 | S"^III"[Q:1/4=120] C2 !~(!D2 | !~)!E2 !~(!F/!~)!G/ F | (3 G/8 z8 G/8 |]',
+    'V:2 bass',
+    'C,4 | C,4 | C,4 | C,4 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, source, { add_classes: true }, { preserveInlineTempo: true });
+    let invisible = 0;
+    for (const group of tune.engraver?.staffgroups ?? []) {
+      for (const voice of group.voices ?? []) {
+        invisible += voice.children.filter((el) => el.type === 'bar' && el.abcelem?.type === 'bar_invisible').length;
+      }
+    }
+    assert.equal(invisible, 0);
+  } finally {
+    container.remove();
+  }
+});
+
 test('preserves barlines with percent in quoted chords, drops {x}/{/xx} grace rests, strips undefined accidentals, and repairs split/unopened grace braces', () => {
   const source = [
     'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',

@@ -1,11 +1,12 @@
 import abcjs from 'abcjs';
 import { installOrnamentPlayback } from './ornaments.js';
 
-const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(?:-up)?![ \t]*)*)(?<clef>\[K:(?:treble|bass|alto|tenor)(?:[ \t]+[^\]\n]*)?\])(?<bar>[ \t]*\|(?![\]|:\d]|\[(?:\d|"))\$?)?|![^!\n]*!|\+[^+\n]*\+|\[(?<chord>[_=^a-gA-Gxz0-9/',. \t-]+)\]|\((?<written>[1-9]\d*):(?<played>[1-9]\d*):(?<count>[1-9]\d*)/gi;
+const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(?:-up)?![ \t]*)*)(?<clef>\[K:(?:treble|bass|alto|tenor)(?:[ \t]+[^\]\n]*)?\])(?<bar>[ \t]*\|(?![\]|:\d]|\[(?:\d|"))\$?)?|![^!\n]*!|\+[^+\n]*\+|\[(?<chord>[_=^a-gA-Gxz0-9/',. \t-]+)\](?<chordDur>\d*\/+\d*|\d+)?|\((?<written>[1-9]\d*):(?<played>[1-9]\d*):(?<count>[1-9]\d*)/gi;
 // abcjs only parses inline fields ([K:...], [Q:...], [M:...], [L:...]) before
-// note-group prefixes; placing one after decorations, annotations, grace notes,
-// or '(' turns ']' into a phantom bar_invisible.
-const inlineFieldPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\{[^}\n]*\}|y|\((?![1-9]))+)(?<field>\[(?:K|Q|M|L):[^\]\n]*\])/gi;
+// note-group prefixes; placing one after decorations, shortcut letters
+// (H/L/M/O/P/S/T/u/v), annotations, grace notes, [I:...], or '(' turns ']'
+// into a phantom bar_invisible.
+const inlineFieldPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\{[^}\n]*\}|\[I:[^\]\n]*\]|[HLMOPSTuvy]|\((?![1-9]))+)(?<gap>[ \t]*)(?<field>\[(?:[KkQqMmLl]):[^\]\n]*\])/g;
 // abcjs treats an unescaped '%' inside quoted annotations/chords as a line
 // comment (dropping the rest of the line, including barlines). Fullwidth '％'
 // matches abcjs's own '\%' rendering while keeping source lengths identical.
@@ -162,14 +163,23 @@ export function prepareCompatibleAbc(abc: string) {
     normalized = normalized.replace(notationToken, (...args) => {
       const token: string = args[0];
       const offset: number = args.at(-3);
-      const { pedals, clef, bar, chord, written, played, count } = args.at(-1);
+      const { pedals, clef, bar, chord, chordDur, written, played, count } = args.at(-1);
       // At a measure boundary, lay out the bar before the next clef. abcjs
       // also reads decorations before an inline clef as part of a note group.
       if (clef) return (bar ?? '') + clef + pedals;
       // An invisible rest emitted at the same onset as a pitched chord does
       // not add duration. abcjs would otherwise parse it outside the chord.
       if (chord && /[a-g]/i.test(chord)) {
-        return '[' + chord.replace(/[xz](?:\d*\/+\d*|\d+)?/g, (rest: string) => ' '.repeat(rest.length)) + ']';
+        return '[' + chord.replace(/[xz](?:\d*\/+\d*|\d+)?/g, (rest: string) => ' '.repeat(rest.length)) + ']' + (chordDur ?? '');
+      }
+      // Rest-only chords like [xx], [xxx]/8, or [xx]7/32 are emitted by xml2abc
+      // for simultaneous invisible rests and confuse abcjs into emitting bar_invisible
+      // or crashing TripletElem. Collapse them to a single rest token.
+      if (chord && /[xz]/i.test(chord) && !/[a-g]/i.test(chord)) {
+        const restChar = /z/i.test(chord) ? 'z' : 'x';
+        const innerDur = chordDur ? '' : (chord.match(/[xz](\d*\/+\d*|\d+)/i)?.[1] ?? '');
+        const replacement = restChar + (chordDur ?? innerDur);
+        return replacement.length <= token.length ? replacement.padEnd(token.length) : replacement;
       }
       if (!written) return token;
       const fields = { written: Number(written), played: Number(played), count: Number(count) };
@@ -186,7 +196,7 @@ export function prepareCompatibleAbc(abc: string) {
       for (let pass = 0; pass < 16; pass++) {
         const next = normalized.replace(inlineFieldPrefixToken, (token, ...args) => {
           const groups = args.at(-1);
-          return groups?.field ? groups.field + groups.prefixes : token;
+          return groups?.field ? groups.field + (groups.gap ?? '') + groups.prefixes : token;
         });
         if (next === normalized) break;
         normalized = next;
