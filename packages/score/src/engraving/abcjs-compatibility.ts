@@ -1,4 +1,5 @@
 import abcjs from 'abcjs';
+import { installOrnamentPlayback } from './ornaments.js';
 
 const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(?:-up)?![ \t]*)*)(?<clef>\[K:(?:treble|bass|alto|tenor)(?:[ \t]+[^\]\n]*)?\])(?<bar>[ \t]*\|(?![\]|:\d]|\[(?:\d|"))\$?)?|![^!\n]*!|\+[^+\n]*\+|\[(?<chord>[_=^a-gA-Gxz0-9/',. \t-]+)\]|\((?<written>[1-9]\d*):(?<played>[1-9]\d*):(?<count>[1-9]\d*)/gi;
 
@@ -204,6 +205,7 @@ export function parseCompatibleAbc(abc: string, parseOnly = abcjs.parseOnly): ab
     restoreExtendedTuplets(tune, tuplets, notation);
     normalizeTrailingGraceSpacers(tune);
     normalizeWholeRestDurations(tune);
+    installOrnamentPlayback(tune);
   });
   return tunes;
 }

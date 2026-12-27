@@ -1,5 +1,6 @@
 import abcjs from 'abcjs';
 import { normalizeTrailingGraceSpacers, normalizeWholeRestDurations, parseCompatibleAbc, prepareCompatibleAbc, restoreExtendedTuplets, type ParsedTuneLines } from './abcjs-compatibility.js';
+import { installOrnamentPlayback } from './ornaments.js';
 import { restoreSourcePrograms } from './programs.js';
 import { alignBarlines } from './staff-alignment.js';
 
@@ -204,6 +205,34 @@ export function hideSvgNode(svgElement: SVGElement | null | undefined): void {
   }
 }
 
+function disableInlineTempoTiming(tune: abcjs.TuneObject): void {
+  const target = tune as unknown as {
+    setTiming?: (bpm?: number, measuresOfDelay?: number) => abcjs.NoteTimingEvent[];
+    engraver?: { staffgroups?: Array<{ voices?: Array<{ children?: Array<{ type?: string }> }> }> };
+  };
+  if (typeof target.setTiming !== 'function') return;
+  const originalSetTiming = target.setTiming.bind(tune);
+  target.setTiming = (bpm?: number, measuresOfDelay?: number) => {
+    const saved: Array<{ children: Array<{ type?: string }>; index: number; type?: string }> = [];
+    for (const group of target.engraver?.staffgroups ?? []) {
+      for (const voice of group.voices ?? []) {
+        const children = voice.children ?? [];
+        for (let i = 0; i < children.length; i++) {
+          if (children[i]?.type === 'tempo') {
+            saved.push({ children, index: i, type: children[i].type });
+            children[i].type = 'tempo-engraved';
+          }
+        }
+      }
+    }
+    try {
+      return originalSetTiming(bpm, measuresOfDelay);
+    } finally {
+      for (const item of saved) item.children[item.index].type = item.type;
+    }
+  };
+}
+
 /**
  * Keeps the engraved tune as the source of cursor and timing events while
  * supplying it with an equivalent, hairpin-safe synthesis event stream.
@@ -220,6 +249,7 @@ export function configureAudioPlayback(
     audioTunes = parseCompatibleAbc(prepareAbcForAudio(originalAbc));
     restoreSourcePrograms(audioTunes, originalAbc);
     resolveSelfContainedTuplets(audioTunes);
+    audioTunes.forEach(installOrnamentPlayback);
 
     if (audioTuneCache.size >= MAX_AUDIO_CACHE_SIZE) {
       const firstKey = audioTuneCache.keys().next().value;
@@ -312,6 +342,14 @@ export function renderEngravedScore(
   const tunes = abcjs.renderAbc(target, renderSource, renderOptions);
   hideRestGlyphs(tunes, syntheticRests);
   tunes.forEach(alignBarlines);
+  if (preparation?.preserveInlineTempo) {
+    // Keep inline [Q:...] marks visible in SVG while keeping synthesis and
+    // cursor timing synchronized on the header tempo across all voices.
+    configureAudioPlayback(source, tunes);
+    tunes.forEach(disableInlineTempoTiming);
+  } else {
+    tunes.forEach(installOrnamentPlayback);
+  }
   return tunes;
 }
 

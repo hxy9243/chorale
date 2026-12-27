@@ -375,3 +375,107 @@ test('shared engraving defaults wrap long systems evenly', () => {
     container.remove();
   }
 });
+
+test('grace notes realize contiguously without leaking accidentals or stealing half of whole notes', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', 'K:C',
+    '{/d}c2 {d}c4 | {^c}d2 c2 | c4{de} | e4 |]',
+  ].join('\n');
+  const [tune] = parseCompatibleAbc(source);
+  const seq = tune.setUpAudio({ chordsOff: true });
+  const notes = seq.tracks[0].filter((e) => e.cmd === 'note');
+
+  // Acciaccatura {/d}c2 is strictly shorter than unslashed appoggiatura {d}c4 and leaves no gap.
+  const slashed = notes[0];
+  const afterSlashed = notes[1];
+  assert.equal(slashed.style, 'grace');
+  assert.ok(slashed.duration < 0.05);
+  assert.ok(Math.abs(afterSlashed.start - (slashed.start + slashed.duration)) < 1e-6);
+
+  // Unslashed {d}c4 caps at half a beat (0.125 whole), not half the whole note (0.5 whole).
+  const appog = notes[2];
+  const afterAppog = notes[3];
+  assert.equal(appog.style, 'grace');
+  assert.ok(Math.abs(appog.duration - 0.125) < 1e-6);
+  assert.ok(Math.abs(afterAppog.start - (appog.start + appog.duration)) < 1e-6);
+
+  // Grace accidental {^c} does not leak to later c2 in the same measure.
+  const leakGrace = notes.find((n) => n.style === 'grace' && n.pitch === 73);
+  const laterC = notes.find((n) => n.start > leakGrace.start + 0.25 && n.start < 2.4);
+  assert.equal(laterC.pitch, 72);
+
+  // Trailing grace notes before barline {de} are actually played right before e4 (at 3.5 whole).
+  const trailing = notes.filter((n) => n.style === 'grace' && n.start > 2.5 && n.start < 3.5);
+  assert.deepEqual(trailing.map((n) => n.pitch), [74, 76]);
+  assert.ok(Math.abs((trailing.at(-1).start + trailing.at(-1).duration) - 3.5) < 1e-6);
+});
+
+test('trills, mordents, pralltrillers, and turns use diatonic pitches, clamp short notes, and avoid chord doubling', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', 'K:C',
+    'TE2 TB2 | !turn!E2 !invertedturn!C2 | MC2 PE2 | T[ce]2 |] ',
+  ].join('\n');
+  const [tune] = parseCompatibleAbc(source);
+  const notes = tune.setUpAudio({ chordsOff: true }).tracks[0].filter((e) => e.cmd === 'note');
+
+  // K:C: TE alternates E(64) and F(65), never F#(66); TB alternates B(71) and C(72), never C#(73).
+  const te = notes.filter((n) => n.start < 0.5 - 1e-6);
+  assert.deepEqual([...new Set(te.map((n) => n.pitch))].sort((a, b) => a - b), [64, 65]);
+  const tb = notes.filter((n) => n.start >= 0.5 - 1e-6 && n.start < 1.0 - 1e-6);
+  assert.deepEqual([...new Set(tb.map((n) => n.pitch))].sort((a, b) => a - b), [71, 72]);
+
+  // !turn!E => F(65), E(64), D(62), E(64); !invertedturn!C => B(59), C(60), D(62), C(60).
+  const turnE = notes.filter((n) => n.start >= 1.0 - 1e-6 && n.start < 1.5 - 1e-6);
+  assert.deepEqual(turnE.map((n) => n.pitch), [65, 64, 62, 64]);
+  const invTurnC = notes.filter((n) => n.start >= 1.5 - 1e-6 && n.start < 2.0 - 1e-6);
+  assert.deepEqual(invTurnC.map((n) => n.pitch), [59, 60, 62, 60]);
+
+  // MC => C(60), B(59), C(60); PE => E(64), F(65), E(64).
+  const mordC = notes.filter((n) => n.start >= 2.0 - 1e-6 && n.start < 2.5 - 1e-6);
+  assert.deepEqual(mordC.map((n) => n.pitch), [60, 59, 60]);
+  const prallE = notes.filter((n) => n.start >= 2.5 - 1e-6 && n.start < 3.0 - 1e-6);
+  assert.deepEqual(prallE.map((n) => n.pitch), [64, 65, 64]);
+
+  // Chord trill T[ce]2 trills only top pitch E/F while sustaining C(72) once.
+  const chordBar = notes.filter((n) => n.start >= 3.0 - 1e-6);
+  const sustainedC = chordBar.filter((n) => n.pitch === 72);
+  assert.equal(sustainedC.length, 1);
+  assert.ok(Math.abs(sustainedC[0].duration - 0.5) < 1e-6);
+  assert.deepEqual([...new Set(chordBar.filter((n) => n.pitch !== 72).map((n) => n.pitch))].sort((a, b) => a - b), [76, 77]);
+
+  // Short-note mordents and trills never produce negative, zero, or overshooting durations.
+  const [shortTune] = parseCompatibleAbc('X:1\nM:4/4\nL:1/32\nQ:1/4=120\nK:C\nMc Pc Tc d |]');
+  const shortNotes = shortTune.setUpAudio({ chordsOff: true }).tracks[0].filter((e) => e.cmd === 'note');
+  for (const n of shortNotes) assert.ok(n.duration > 0, `expected positive duration, got ${n.duration}`);
+  const lastEnd = Math.max(...shortNotes.map((n) => n.start + n.duration));
+  assert.ok(Math.abs(lastEnd - 4 / 32) < 1e-6);
+});
+
+test('preserveInlineTempo keeps SVG tempo labels while keeping audio, tuplets, graces, and cursor aligned', () => {
+  const source = [
+    'X:1', 'M:2/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:E',
+    'V:1 treble', 'G A/2 [Q:1/4=38]{/^A} (G/4F/4) | (10:8:3G2-[Q:1/4=33] G/4F/4 | E2 |]',
+    'V:2 bass', 'E,, B,, | E,, B,, | E,,2 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, source, { add_classes: true }, { preserveInlineTempo: true });
+    assert.match(container.textContent ?? '', /38/);
+    const timeline = scoreTimeline(tune);
+    assert.ok(Number.isFinite(timeline.duration) && timeline.duration > 0);
+    const seq = tune.setUpAudio({ chordsOff: true });
+    const v1 = seq.tracks[0].filter((e) => e.cmd === 'note');
+    const v2 = seq.tracks[1].filter((e) => e.cmd === 'note');
+    const end1 = Math.max(...v1.map((n) => n.start + n.duration));
+    const end2 = Math.max(...v2.map((n) => n.start + n.duration));
+    assert.ok(Math.abs(end1 - end2) < 1e-4, `voice drift: ${end1} vs ${end2}`);
+    const grace = v1.find((n) => n.style === 'grace');
+    const next = v1[v1.indexOf(grace) + 1];
+    assert.ok(Math.abs(next.start - (grace.start + grace.duration)) < 1e-6);
+    assert.equal(timeline.measures.length, 3);
+    assert.deepEqual(timeline.measures.map((m) => m.measureNumber), [0, 1, 2]);
+  } finally {
+    container.remove();
+  }
+});
