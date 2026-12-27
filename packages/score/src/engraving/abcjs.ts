@@ -4,8 +4,36 @@ import { installOrnamentPlayback } from './ornaments.js';
 import { restoreSourcePrograms } from './programs.js';
 import { alignBarlines } from './staff-alignment.js';
 
-const ABC_MUSIC_TOKEN = /"(?:\\.|[^"\\])*"?|%.*|![^!]*!|\+[^+]*\+|\[([A-Za-z]:[^\]]*)\]|(\(\d(?::\d*){0,2}[ \t]*)x|\b([ZX])(\d+)\b|([_^=]*[A-Ga-g][,']*)10(?=[^0-9]|$)/g;
+const ABC_MUSIC_TOKEN = /"(?:\\.|[^"\\])*"?|%.*|![^!]*!|\+[^+]*\+|\[([A-Za-z]:[^\]]*)\]|(\(\d(?::\d*){0,2}[ \t]*)x|\b([ZX])(\d+)\b|([_^=]*[A-Ga-g][,']*)10(?=[^0-9]|$)|x(\d+)\/(\d+)\b/g;
 const HAIRPIN_DECORATION_PATTERN = /![<>][()]!/g;
+
+function isRepresentableAbcMultiplier(numerator: number): boolean {
+  if (!Number.isSafeInteger(numerator) || numerator <= 0) return true;
+  // abcjs accepts powers of 2 and dotted powers of 2 (e.g. 1, 2, 3, 4, 6, 7, 8, 12, 14, 15).
+  let n = numerator;
+  while ((n & 1) === 0) n >>= 1;
+  return (n & (n + 1)) === 0;
+}
+
+function decomposeSpacerFraction(numerator: number, denominator: number): string | undefined {
+  if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || numerator <= 0 || denominator <= 0) return undefined;
+  if ((denominator & (denominator - 1)) !== 0 || isRepresentableAbcMultiplier(numerator)) return undefined;
+  // Exact binary sum of power-of-2 spacer rests from largest to smallest.
+  const parts: string[] = [];
+  let rem = numerator;
+  for (let bit = 1 << Math.floor(Math.log2(rem)); bit >= 1; bit >>= 1) {
+    if ((rem & bit) === 0) continue;
+    rem -= bit;
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+    const g = gcd(bit, denominator);
+    const n = bit / g;
+    const d = denominator / g;
+    if (d === 1) parts.push(n === 1 ? 'x' : `x${n}`);
+    else if (n === 1) parts.push(d === 2 ? 'x/' : `x/${d}`);
+    else parts.push(`x${n}/${d}`);
+  }
+  return parts.join('');
+}
 
 export interface PreparedAbcWithMap {
   prepared: string;
@@ -45,7 +73,7 @@ function prepareAbc(abc: string, { engraving = false, preserveInlineTempo = fals
       parts[i] = '%' + line.slice(1);
     } else if (!inText && !/^[ \t]*[A-Za-z]:/.test(line)) {
       let shift = 0;
-      parts[i] = line.replace(ABC_MUSIC_TOKEN, (token, field, tuplet, rest, count, longNote, index: number) => {
+      parts[i] = line.replace(ABC_MUSIC_TOKEN, (token, field, tuplet, rest, count, longNote, spacerNum, spacerDen, index: number) => {
         let replacement = token;
         if (field && (/^I:staff\s+[+-]?\d+$/i.test(field) || (!preserveInlineTempo && /^Q:/i.test(field)))) {
           replacement = ' '.repeat(token.length);
@@ -61,6 +89,8 @@ function prepareAbc(abc: string, { engraving = false, preserveInlineTempo = fals
           if (length > 1) replacement = Array(length).fill(rest).join('|');
         } else if (engraving && longNote) {
           replacement = `${longNote}8-${longNote}2`;
+        } else if (engraving && spacerNum && spacerDen) {
+          replacement = decomposeSpacerFraction(Number(spacerNum), Number(spacerDen)) ?? token;
         }
         shift += replacement.length - token.length;
         return replacement;
@@ -333,7 +363,7 @@ export function renderEngravedScore(
     afterParsing(tune, tuneNumber, abcString) {
       restoreExtendedTuplets(tune, tuplets, notation);
       normalizeTrailingGraceSpacers(tune);
-      normalizeWholeRestDurations(tune);
+      normalizeWholeRestDurations(tune, notation);
       options?.afterParsing?.(tune, tuneNumber, abcString);
       return tune;
     },

@@ -376,6 +376,56 @@ test('shared engraving defaults wrap long systems evenly', () => {
   }
 });
 
+test('MusicXML normalizes compound cautionary accidentals instead of emitting undefined', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>G</step><alter>1</alter><octave>4</octave></pitch><duration>2</duration><type>half</type><accidental>natural-sharp</accidental></note>
+      <note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>2</duration><type>half</type><accidental>natural-flat</accidental></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const result = parseMusicXmlForImport(xml, { cache: false });
+  assert.doesNotMatch(result.abc, /undefined|defined[A-G]/i);
+  assert.match(result.abc, /\^G2/);
+  assert.match(result.abc, /_B2/);
+});
+
+test('engraving decomposes non-dyadic invisible spacer fractions without warnings', () => {
+  const prepared = prepareAbcForEngraving('X:1\nM:4/4\nL:1/4\nK:C\nx5/2 C3/2 | x9/4 C7/4 | x11/16 C53/16 |]');
+  assert.match(prepared, /x2x\/ C3\/2/);
+  assert.match(prepared, /x2x\/4 C7\/4/);
+  assert.match(prepared, /x\/x\/8x\/16/);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, 'X:1\nM:4/4\nL:1/4\nK:C\nV:1\nx5/2 C3/2 | x9/4 C7/4 |\nV:2\nC4 | C4 |', { add_classes: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS });
+    const unrep = (tune.warnings ?? []).filter((w) => /Duration not representable/.test(w));
+    assert.deepEqual(unrep, []);
+  } finally {
+    container.remove();
+  }
+});
+
+test('engraving preserves whole-bar rest duration across wrapped lines with earlier meter changes', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', '%%score 1 2', 'K:C',
+    'V:1', 'z4 | z4 | z4 | z4 | [M:2/4] z2 | [M:4/4] z4 | z4 | z4 |',
+    'V:2', 'C4 | D4 | E4 | F4 | [M:2/4] G2 | [M:4/4] A4 | B4 | c4 |',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [engraved] = renderEngravedScore(container, source, { add_classes: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS });
+    assert.deepEqual(findStaffBarlineMismatches(engraved), []);
+  } finally {
+    container.remove();
+  }
+});
+
 test('grace notes realize contiguously without leaking accidentals or stealing half of whole notes', () => {
   const source = [
     'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', 'K:C',

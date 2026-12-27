@@ -168,8 +168,16 @@ function meterWholeNoteDuration(meter: ParsedMeter | undefined): number | undefi
  * After an inline meter change (e.g. `M:2/4` -> `[M:4/4]`), abcjs assigns
  * full-measure rests (`rest.type === 'whole'`, emitted from `z4`) the initial
  * header meter's duration instead of the active inline meter's duration.
+ *
+ * When a line is wrapped before `afterParsing`, `staff.meter` may be omitted on
+ * continuation lines, so prefer the explicit authored `z<num>[/<den>]` duration
+ * computed from the tune's unit note length (`L:`) when available.
  */
-export function normalizeWholeRestDurations(tune: abcjs.TuneObject): void {
+export function normalizeWholeRestDurations(tune: abcjs.TuneObject, notation?: string): void {
+  const defaultLengthMatch = notation?.match(/^[ \t]*L:[ \t]*(\d+)[ \t]*\/[ \t]*(\d+)/m);
+  const defaultUnitLength = defaultLengthMatch
+    ? Number(defaultLengthMatch[1]) / Number(defaultLengthMatch[2])
+    : undefined;
   const activeMeterByStaff = new Map<number, number>();
   for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
     for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
@@ -184,13 +192,20 @@ export function normalizeWholeRestDurations(tune: abcjs.TuneObject): void {
               meterDuration = next;
               activeMeterByStaff.set(staffIndex, next);
             }
-          } else if (
-            event.el_type === 'note'
-            && event.rest?.type === 'whole'
-            && meterDuration !== undefined
-            && event.duration !== meterDuration
-          ) {
-            event.duration = meterDuration;
+          } else if (event.el_type === 'note' && event.rest?.type === 'whole') {
+            let targetDuration = meterDuration;
+            if (notation && defaultUnitLength && event.startChar !== undefined && event.endChar !== undefined) {
+              const source = notation.slice(event.startChar, event.endChar);
+              const match = source.match(/\bz(\d+)(?:\/(\d+)?)?(?![0-9/])/);
+              if (match) {
+                const num = Number(match[1]);
+                const den = match[2] ? Number(match[2]) : (source.includes('/') ? 2 : 1);
+                if (num > 0 && den > 0) targetDuration = (num / den) * defaultUnitLength;
+              }
+            }
+            if (targetDuration !== undefined && event.duration !== targetDuration) {
+              event.duration = targetDuration;
+            }
           }
         }
       }
@@ -204,7 +219,7 @@ export function parseCompatibleAbc(abc: string, parseOnly = abcjs.parseOnly): ab
   tunes.forEach((tune) => {
     restoreExtendedTuplets(tune, tuplets, notation);
     normalizeTrailingGraceSpacers(tune);
-    normalizeWholeRestDurations(tune);
+    normalizeWholeRestDurations(tune, notation);
     installOrnamentPlayback(tune);
   });
   return tunes;

@@ -54,11 +54,26 @@ export function parseMusicXmlToAbc(xmlContent: string): string {
   return parseMusicXmlForImport(xmlContent).abc;
 }
 
+const COMPOUND_ACCIDENTAL_MAP: Record<string, string> = {
+  'natural-flat': 'flat',
+  'natural-sharp': 'sharp',
+  'natural-double-sharp': 'double-sharp',
+  'double-sharp-natural': 'double-sharp',
+  'natural-double-flat': 'double-flat',
+  'double-flat-natural': 'double-flat',
+};
+
 export function normalizeMusicXmlDirections(xmlContent: string): string {
-  // @educandu/abc-tools only recognizes pedal start/stop and throws
-  // "wrong direction type" on MusicXML's standard discontinue attribute,
-  // aborting before emitting the ABC header and remaining parts.
-  return xmlContent.replace(/(<pedal\b[^>]*\btype\s*=\s*["'])discontinue(["'])/gi, '$1stop$2');
+  // @educandu/abc-tools only recognizes pedal start/stop (throwing
+  // "wrong direction type" on discontinue) and only maps the 7 basic
+  // accidental names (emitting literal "undefined" prefixes on compound
+  // cautionary accidentals like natural-sharp / natural-flat).
+  return xmlContent
+    .replace(/(<pedal\b[^>]*\btype\s*=\s*["'])discontinue(["'])/gi, '$1stop$2')
+    .replace(
+      /(<accidental\b[^>]*>)\s*(natural-flat|natural-sharp|natural-double-sharp|double-sharp-natural|natural-double-flat|double-flat-natural)\s*(<\/accidental>)/gi,
+      (_match, open: string, value: string, close: string) => `${open}${COMPOUND_ACCIDENTAL_MAP[value.toLowerCase()] ?? value}${close}`,
+    );
 }
 
 export function parseMusicXmlForImport(xmlContent: string, { cache = true } = {}): { abc: string; warnings: string[] } {
