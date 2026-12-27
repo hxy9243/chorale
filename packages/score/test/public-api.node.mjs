@@ -175,6 +175,58 @@ test('engraving and timing preserve long tuplets and normalize converted clefs a
   }
 });
 
+test('engraving and timing restore extended tuplets separated by slurs and decorations', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { T | B }', 'K:C',
+    'V:T clef=treble',
+    "(19:4:19(!^!c'/4e'/4g'/4c''/4g'/4e'/4c'/4g/4e/4c/4G/4E/4C/4G,/4E,/4C,/4G,,/4E,,/4C,,/4) G3 |",
+    'V:B clef=bass',
+    'C,4 |',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [parsed] = parseCompatibleAbc(source);
+    parsed.setTiming = () => [];
+    const timeline = scoreTimeline(parsed);
+    const tupletNote = parsed.lines[0].staff[0].voices[0].find((event) => event.startTriplet);
+    assert.equal(tupletNote.startTriplet, 19);
+    assert.equal(tupletNote.tripletR, 19);
+    assert.ok(Math.abs(tupletNote.tripletMultiplier - 4 / 19) < 1e-9);
+    assert.ok(timeline.notes.length >= 20);
+    const [engraved] = renderEngravedScore(container, source, { add_classes: true, staffwidth: 690 });
+    const [v0, v1] = engraved.engraver.staffgroups[0].voices.filter((v) => !v.duplicate);
+    assert.ok(Math.abs(v0.durationindex - v1.durationindex) < 0.01);
+    assert.deepEqual(findStaffBarlineMismatches(engraved), []);
+  } finally {
+    container.remove();
+  }
+});
+
+test('engraving and timing keep staves aligned with trailing grace notes before barlines', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', '%%score { T | B }', 'K:C',
+    'V:T clef=treble',
+    "[d'f']2 T[=c'_e']2{d'e'} | c4 |",
+    'V:B clef=bass',
+    'x4 | C,4 |',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [parsed] = parseCompatibleAbc(source);
+    const phantom = parsed.lines[0].staff[0].voices[0].find((event) => event.rest?.type === 'spacer' && event.gracenotes?.length);
+    assert.ok(phantom);
+    assert.ok(phantom.duration < 0.001);
+    const [engraved] = renderEngravedScore(container, source, { add_classes: true, staffwidth: 690 });
+    const [v0, v1] = engraved.engraver.staffgroups[0].voices.filter((v) => !v.duplicate);
+    assert.ok(Math.abs(v0.durationindex - v1.durationindex) < 0.001);
+    assert.deepEqual(findStaffBarlineMismatches(engraved), []);
+  } finally {
+    container.remove();
+  }
+});
+
 test('waterfall lays out a piano key and selects the visible note window', () => {
   const note = { id: '0:0', midiPitch: 60, voice: 0, onsetSeconds: 1, durationSeconds: 2 };
   assert.ok(pianoKeys([note]).some((key) => key.midiPitch === 60));

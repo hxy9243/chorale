@@ -1,4 +1,5 @@
 import type abcjs from 'abcjs';
+import { TRAILING_GRACE_DURATION } from './abcjs-compatibility.js';
 
 interface EngravedStaffGroup {
   voices: { duplicate?: boolean; durationindex?: number; children: EngravedItem[] }[];
@@ -7,7 +8,7 @@ interface EngravedStaffGroup {
 interface EngravedItem {
   type: string;
   x?: number;
-  abcelem?: { type?: string };
+  abcelem?: { type?: string; duration?: number; gracenotes?: unknown[]; rest?: { type?: string } };
   children?: { type: string; x?: number; graphelem?: SVGElement }[];
 }
 
@@ -22,6 +23,69 @@ function visibleBars(items: EngravedItem[]) {
 
 function firstBarStroke(bar: EngravedItem) {
   return bar.children?.find((part) => part.type === 'bar');
+}
+
+function isTrailingGraceSpacer(item: EngravedItem): boolean {
+  return item.abcelem?.rest?.type === 'spacer'
+    && Boolean(item.abcelem.gracenotes?.length)
+    && item.abcelem.duration === TRAILING_GRACE_DURATION;
+}
+
+function shiftBarStroke(stroke: { x?: number; graphelem?: SVGElement }, right: number): void {
+  if (stroke.x === undefined || !stroke.graphelem || stroke.x === right) return;
+  const existing = stroke.graphelem.getAttribute('transform');
+  const shift = `translate(${right - stroke.x} 0)`;
+  stroke.graphelem.setAttribute('transform', existing ? `${shift} ${existing}` : shift);
+  stroke.x = right;
+}
+
+export function alignBarlines(tune: abcjs.TuneObject): void {
+  alignTrailingGraceBarlines(tune);
+  alignClosingBarlines(tune);
+}
+
+/**
+ * When a trailing grace-note group immediately precedes a barline, abcjs gives
+ * the grace spacer horizontal width on only that voice, pushing its barline to
+ * the right of matching barlines in other staves. Shift only the sibling bar
+ * strokes at that same bar index to align vertically while keeping the grace
+ * notes visible.
+ */
+function alignTrailingGraceBarlines(tune: abcjs.TuneObject): void {
+  for (const system of staffGroups(tune)) {
+    const staves = system.voices.filter((voice) => !voice.duplicate);
+    if (staves.length < 2) continue;
+    const perStaffBars = staves.map((staff) => visibleBars(staff.children));
+    const count = perStaffBars[0].length;
+    if (count === 0 || perStaffBars.some((bars) => bars.length !== count)) continue;
+
+    // Track which bar indices on any staff immediately follow a trailing grace spacer.
+    const graceBarIndices = new Set<number>();
+    for (const voice of system.voices) {
+      let barIndex = 0;
+      let sawTrailingGrace = false;
+      for (const item of voice.children) {
+        if (isTrailingGraceSpacer(item)) {
+          sawTrailingGrace = true;
+        } else if (item.type === 'bar' && item.abcelem?.type !== 'bar_invisible') {
+          if (sawTrailingGrace) graceBarIndices.add(barIndex);
+          sawTrailingGrace = false;
+          barIndex++;
+        }
+      }
+    }
+    if (!graceBarIndices.size) continue;
+
+    for (const barIndex of graceBarIndices) {
+      const strokes = perStaffBars.flatMap((bars) => {
+        const stroke = firstBarStroke(bars[barIndex]);
+        return stroke?.x !== undefined && stroke.graphelem ? [{ stroke, x: stroke.x }] : [];
+      });
+      if (strokes.length !== staves.length) continue;
+      const right = Math.max(...strokes.map(({ x }) => x));
+      for (const { stroke } of strokes) shiftBarStroke(stroke, right);
+    }
+  }
 }
 
 export function alignClosingBarlines(tune: abcjs.TuneObject): void {

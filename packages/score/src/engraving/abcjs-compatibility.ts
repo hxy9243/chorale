@@ -2,12 +2,18 @@ import abcjs from 'abcjs';
 
 const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(?:-up)?![ \t]*)*)(?<clef>\[K:(?:treble|bass|alto|tenor)(?:[ \t]+[^\]\n]*)?\])(?<bar>[ \t]*\|(?![\]|:\d]|\[(?:\d|"))\$?)?|![^!\n]*!|\+[^+\n]*\+|\[(?<chord>[_=^a-gA-Gxz0-9/',. \t-]+)\]|\((?<written>[1-9]\d*):(?<played>[1-9]\d*):(?<count>[1-9]\d*)/gi;
 
+const INTER_TUPLET_PREFIX = /^\(2:2:1(?:[ \t()]+|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\})*$/;
+export const TRAILING_GRACE_DURATION = 1e-4;
+
 interface ExtendedTuplet { written: number; played: number; count: number }
 
 interface ParsedEvent {
   el_type?: string;
   startChar?: number;
   endChar?: number;
+  duration?: number;
+  pitches?: unknown[];
+  gracenotes?: unknown[];
   rest?: { type: string };
   startTriplet?: number;
   endTriplet?: boolean;
@@ -54,9 +60,15 @@ export function prepareCompatibleAbc(abc: string) {
   return { notation, tuplets };
 }
 
-export function restoreExtendedTuplets(tune: abcjs.TuneObject, tuplets: ReadonlyMap<number, ExtendedTuplet>): void {
+export function restoreExtendedTuplets(
+  tune: abcjs.TuneObject,
+  tuplets: ReadonlyMap<number, ExtendedTuplet>,
+  notation?: string,
+): void {
   if (!tuplets.size) return;
   const active = new Map<string, number>();
+  const consumed = new Set<number>();
+  const tupletOffsets = [...tuplets.keys()].sort((a, b) => a - b);
   for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
     for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
       for (const [voiceIndex, voice] of (staff?.voices ?? []).entries()) {
@@ -65,14 +77,33 @@ export function restoreExtendedTuplets(tune: abcjs.TuneObject, tuplets: Readonly
         for (const event of voice ?? []) {
           if (event.el_type !== 'note' || event.rest?.type === 'spacer') continue;
           if (event.startTriplet === 2 && event.tripletR === 1 && event.startChar !== undefined && event.endChar !== undefined) {
+            let matchedOffset: number | undefined;
             for (let offset = event.startChar; offset < event.endChar; offset++) {
-              const tuplet = tuplets.get(offset);
-              if (!tuplet) continue;
+              if (tuplets.has(offset) && !consumed.has(offset)) {
+                matchedOffset = offset;
+                break;
+              }
+            }
+            // abcjs starts event.startChar after leading slurs/decorations that
+            // follow the replaced `(2:2:1` marker (e.g. `(19:4:19(!^!c'/4`).
+            if (matchedOffset === undefined && notation) {
+              for (let i = tupletOffsets.length - 1; i >= 0; i--) {
+                const offset = tupletOffsets[i];
+                if (offset >= event.startChar || consumed.has(offset)) continue;
+                if (INTER_TUPLET_PREFIX.test(notation.slice(offset, event.startChar))) {
+                  matchedOffset = offset;
+                  break;
+                }
+                if (event.startChar - offset > 256) break;
+              }
+            }
+            if (matchedOffset !== undefined) {
+              const tuplet = tuplets.get(matchedOffset)!;
+              consumed.add(matchedOffset);
               event.startTriplet = tuplet.written;
               event.tripletMultiplier = tuplet.played / tuplet.written;
               event.tripletR = tuplet.count;
               remaining = tuplet.count;
-              break;
             }
           }
           if (remaining > 0) {
@@ -87,9 +118,38 @@ export function restoreExtendedTuplets(tune: abcjs.TuneObject, tuplets: Readonly
   }
 }
 
+/**
+ * abcjs emits a pitchless spacer note with duration 0.125 when grace notes
+ * appear immediately before a barline (e.g. `T[=c'_e']2{d'e'} |`). Setting
+ * duration to 0 triggers abcjs's quarter-note fallback (`duration = 0.25`),
+ * so use a tiny positive epsilon to keep voice durations aligned.
+ */
+export function normalizeTrailingGraceSpacers(tune: abcjs.TuneObject): void {
+  for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+    for (const staff of line.staff ?? []) {
+      for (const voice of staff?.voices ?? []) {
+        for (const event of voice ?? []) {
+          if (
+            event.el_type === 'note'
+            && !event.pitches
+            && event.rest?.type === 'spacer'
+            && event.gracenotes?.length
+            && event.duration
+          ) {
+            event.duration = TRAILING_GRACE_DURATION;
+          }
+        }
+      }
+    }
+  }
+}
+
 export function parseCompatibleAbc(abc: string, parseOnly = abcjs.parseOnly): abcjs.TuneObject[] {
   const { notation, tuplets } = prepareCompatibleAbc(abc);
   const tunes = parseOnly(notation);
-  tunes.forEach((tune) => restoreExtendedTuplets(tune, tuplets));
+  tunes.forEach((tune) => {
+    restoreExtendedTuplets(tune, tuplets, notation);
+    normalizeTrailingGraceSpacers(tune);
+  });
   return tunes;
 }

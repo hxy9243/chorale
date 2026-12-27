@@ -1,7 +1,7 @@
 import abcjs from 'abcjs';
-import { parseCompatibleAbc, prepareCompatibleAbc, restoreExtendedTuplets, type ParsedTuneLines } from './abcjs-compatibility.js';
+import { normalizeTrailingGraceSpacers, parseCompatibleAbc, prepareCompatibleAbc, restoreExtendedTuplets, type ParsedTuneLines } from './abcjs-compatibility.js';
 import { restoreSourcePrograms } from './programs.js';
-import { alignClosingBarlines } from './staff-alignment.js';
+import { alignBarlines } from './staff-alignment.js';
 
 const ABC_MUSIC_TOKEN = /"(?:\\.|[^"\\])*"?|%.*|![^!]*!|\+[^+]*\+|\[([A-Za-z]:[^\]]*)\]|(\(\d(?::\d*){0,2}[ \t]*)x|\b([ZX])(\d+)\b|([_^=]*[A-Ga-g][,']*)10(?=[^0-9]|$)/g;
 const HAIRPIN_DECORATION_PATTERN = /![<>][()]!/g;
@@ -262,7 +262,7 @@ export function renderEngravedScore(
   if (notation.includes('x') && /\(\d/.test(notation)) {
     const tunes = abcjs.parseOnly(notation);
     for (const tune of tunes) {
-      restoreExtendedTuplets(tune, tuplets);
+      restoreExtendedTuplets(tune, tuplets, notation);
       const active = new Set<string>();
       for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
         for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
@@ -288,18 +288,19 @@ export function renderEngravedScore(
       }
     }
   }
-  const renderOptions: abcjs.AbcVisualParams | undefined = tuplets.size ? {
+  const renderOptions: abcjs.AbcVisualParams = {
     ...options,
     afterParsing(tune, tuneNumber, abcString) {
-      restoreExtendedTuplets(tune, tuplets);
+      restoreExtendedTuplets(tune, tuplets, notation);
+      normalizeTrailingGraceSpacers(tune);
       options?.afterParsing?.(tune, tuneNumber, abcString);
       return tune;
     },
-  } : options;
+  };
   const renderSource = glyphs.join('');
-  const tunes = renderOptions ? abcjs.renderAbc(target, renderSource, renderOptions) : abcjs.renderAbc(target, renderSource);
+  const tunes = abcjs.renderAbc(target, renderSource, renderOptions);
   hideRestGlyphs(tunes, syntheticRests);
-  tunes.forEach(alignClosingBarlines);
+  tunes.forEach(alignBarlines);
   return tunes;
 }
 
