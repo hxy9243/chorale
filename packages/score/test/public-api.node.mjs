@@ -596,3 +596,28 @@ test('trailing grace on tied note, grace before rest, and inline clef octave res
   const clefGraces = clefNotes.filter((n) => n.style === 'grace');
   assert.deepEqual(clefGraces.map((n) => n.pitch), [62, 74]);
 });
+
+test('hoists inline key/tempo fields past prefixes, normalizes grace closing slurs, and resolves tuplets safely', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',
+    'V:1 treble', '!p![Q:1/4=55]"^sehr breit"[Q:1/4=55] C2 !<)![K:treble] ({GA)} | (9:8:2x/16[K:treble] [Gg]/ (3x/ D, C,3/2 E2 |]',
+    'V:2 bass', 'C,4 | C,4 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, source, { add_classes: true }, { preserveInlineTempo: true });
+    let invisible = 0;
+    for (const group of tune.engraver?.staffgroups ?? []) {
+      for (const voice of group.voices ?? []) {
+        invisible += voice.children.filter((el) => el.type === 'bar' && el.abcelem?.type === 'bar_invisible').length;
+      }
+    }
+    assert.equal(invisible, 0);
+    const seq = tune.setUpAudio({ chordsOff: true });
+    const badNotes = seq.tracks.flat().filter((e) => e.cmd === 'note' && (!Number.isFinite(e.duration) || e.duration <= 0));
+    assert.equal(badNotes.length, 0);
+  } finally {
+    container.remove();
+  }
+});

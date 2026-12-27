@@ -170,30 +170,41 @@ type ParsedTupletElement = {
 type ParsedAudioTune = abcjs.TuneObject & { lines?: { staff?: { voices?: ParsedTupletElement[][] }[] }[] };
 
 /**
- * abcjs's MIDI sequencer does not clear its active multiplier when the same
- * note both starts and ends an extended tuplet such as `(3:2:1C,3/2)`.
- * Applying the multiplier directly to that note and removing the tuplet state
- * prevents later measures in the voice from being shortened.
+ * Pre-applies tuplet multipliers onto the exact note elements in each voice
+ * (skipping non-note items such as inline clefs, keys, tempos, and bars) and
+ * clears abcjs's tuplet markers.
+ *
+ * Works around three abcjs MIDI-sequencer bugs:
+ * 1. Self-contained tuplets like `(3:2:1C,3/2)` never clear tripletMultiplier.
+ * 2. When `startTriplet !== tripletR`, abcjs sums `voice[v + w].duration` over
+ *    raw elements and produces `NaN` whenever `[K:...]`, `[Q:...]`, or similar
+ *    non-note tokens sit inside the tuplet.
+ * 3. Tuplets starting on an invisible rest (`(3x/ ...`) can collapse the final
+ *    note's duration to `0`.
  */
-function resolveSelfContainedTuplets(tunes: abcjs.TuneObject[]): void {
+function resolveAudioTuplets(tunes: abcjs.TuneObject[]): void {
   for (const tune of tunes as ParsedAudioTune[]) {
     for (const line of tune.lines ?? []) {
       for (const staff of line.staff ?? []) {
         for (const voice of staff.voices ?? []) {
+          let remaining = 0;
+          let multiplier = 1;
           for (const element of voice) {
-            if (
-              element.el_type !== 'note'
-              || !element.startTriplet
-              || !element.endTriplet
-              || element.duration === undefined
-              || element.tripletMultiplier === undefined
-            ) continue;
-
-            element.duration *= element.tripletMultiplier;
-            delete element.startTriplet;
-            delete element.endTriplet;
-            delete element.tripletMultiplier;
-            delete element.tripletR;
+            if (element.el_type !== 'note' || element.rest?.type === 'spacer') continue;
+            if (element.startTriplet && element.tripletMultiplier !== undefined) {
+              multiplier = element.tripletMultiplier;
+              remaining = element.tripletR ?? element.startTriplet;
+              delete element.startTriplet;
+              delete element.tripletMultiplier;
+              delete element.tripletR;
+            }
+            if (remaining > 0) {
+              if (element.duration !== undefined) {
+                element.duration = Math.round(element.duration * multiplier * 1_000_000) / 1_000_000;
+              }
+              delete element.endTriplet;
+              remaining--;
+            }
           }
         }
       }
@@ -278,7 +289,7 @@ export function configureAudioPlayback(
   if (!audioTunes) {
     audioTunes = parseCompatibleAbc(prepareAbcForAudio(originalAbc));
     restoreSourcePrograms(audioTunes, originalAbc);
-    resolveSelfContainedTuplets(audioTunes);
+    resolveAudioTuplets(audioTunes);
 
     if (audioTuneCache.size >= MAX_AUDIO_CACHE_SIZE) {
       const firstKey = audioTuneCache.keys().next().value;

@@ -2,9 +2,12 @@ import abcjs from 'abcjs';
 import { installOrnamentPlayback } from './ornaments.js';
 
 const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(?:-up)?![ \t]*)*)(?<clef>\[K:(?:treble|bass|alto|tenor)(?:[ \t]+[^\]\n]*)?\])(?<bar>[ \t]*\|(?![\]|:\d]|\[(?:\d|"))\$?)?|![^!\n]*!|\+[^+\n]*\+|\[(?<chord>[_=^a-gA-Gxz0-9/',. \t-]+)\]|\((?<written>[1-9]\d*):(?<played>[1-9]\d*):(?<count>[1-9]\d*)/gi;
-// abcjs only parses inline [Q:...] before note-group prefixes; placing it after
-// decorations, annotations, grace notes, or '(' turns ']' into bar_invisible.
-const inlineTempoPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\{[^}\n]*\}|y|\((?![1-9]))+)(?<tempo>\[Q:[^\]\n]*\])/gi;
+// abcjs only parses inline fields ([K:...], [Q:...], [M:...], [L:...]) before
+// note-group prefixes; placing one after decorations, annotations, grace notes,
+// or '(' turns ']' into a phantom bar_invisible.
+const inlineFieldPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\{[^}\n]*\}|y|\((?![1-9]))+)(?<field>\[(?:K|Q|M|L):[^\]\n]*\])/gi;
+// abcjs crashes in createBeam when a closing slur ')' appears inside grace braces.
+const graceClosingSlurToken = /%[^\n]*|"(?:\\.|[^"\\])*"|\{([^}\n]*)\)\}/g;
 
 const INTER_TUPLET_PREFIX = /^\(2:2:1(?:[ \t()]+|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\})*$/;
 export const TRAILING_GRACE_DURATION = 1e-4;
@@ -45,14 +48,13 @@ export function prepareCompatibleAbc(abc: string) {
     if (/^[ \t]*%%endtext\b/i.test(line)) inText = false;
     if (inText || /^[ \t]*[A-Za-z]:/.test(line)) return line;
 
-    const hoisted = line.includes('[Q:')
-      ? line.replace(inlineTempoPrefixToken, (token, ...args) => {
-        const groups = args.at(-1);
-        return groups?.tempo ? groups.tempo + groups.prefixes : token;
-      })
+    let normalized = line.includes(')}')
+      ? line.replace(graceClosingSlurToken, (token, inner?: string) => (
+        inner !== undefined ? `{${inner}})` : token
+      ))
       : line;
 
-    return hoisted.replace(notationToken, (...args) => {
+    normalized = normalized.replace(notationToken, (...args) => {
       const token: string = args[0];
       const offset: number = args.at(-3);
       const { pedals, clef, bar, chord, written, played, count } = args.at(-1);
@@ -74,6 +76,19 @@ export function prepareCompatibleAbc(abc: string) {
       // locates the first parsed event without introducing extra barlines.
       return '(2:2:1'.padEnd(token.length);
     });
+
+    if (/\[(?:K|Q|M|L):/i.test(normalized)) {
+      for (let pass = 0; pass < 16; pass++) {
+        const next = normalized.replace(inlineFieldPrefixToken, (token, ...args) => {
+          const groups = args.at(-1);
+          return groups?.field ? groups.field + groups.prefixes : token;
+        });
+        if (next === normalized) break;
+        normalized = next;
+      }
+    }
+
+    return normalized;
   });
   return { notation, tuplets };
 }
