@@ -2,6 +2,9 @@ import abcjs from 'abcjs';
 import { installOrnamentPlayback } from './ornaments.js';
 
 const notationToken = /"(?:\\.|[^"\\])*"?|%[^\n]*|\{[^}\n]*\}|(?<pedals>(?:!ped(?:-up)?![ \t]*)*)(?<clef>\[K:(?:treble|bass|alto|tenor)(?:[ \t]+[^\]\n]*)?\])(?<bar>[ \t]*\|(?![\]|:\d]|\[(?:\d|"))\$?)?|![^!\n]*!|\+[^+\n]*\+|\[(?<chord>[_=^a-gA-Gxz0-9/',. \t-]+)\]|\((?<written>[1-9]\d*):(?<played>[1-9]\d*):(?<count>[1-9]\d*)/gi;
+// abcjs only parses inline [Q:...] before note-group prefixes; placing it after
+// decorations, annotations, grace notes, or '(' turns ']' into bar_invisible.
+const inlineTempoPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\{[^}\n]*\}|y|\((?![1-9]))+)(?<tempo>\[Q:[^\]\n]*\])/gi;
 
 const INTER_TUPLET_PREFIX = /^\(2:2:1(?:[ \t()]+|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\})*$/;
 export const TRAILING_GRACE_DURATION = 1e-4;
@@ -42,7 +45,14 @@ export function prepareCompatibleAbc(abc: string) {
     if (/^[ \t]*%%endtext\b/i.test(line)) inText = false;
     if (inText || /^[ \t]*[A-Za-z]:/.test(line)) return line;
 
-    return line.replace(notationToken, (...args) => {
+    const hoisted = line.includes('[Q:')
+      ? line.replace(inlineTempoPrefixToken, (token, ...args) => {
+        const groups = args.at(-1);
+        return groups?.tempo ? groups.tempo + groups.prefixes : token;
+      })
+      : line;
+
+    return hoisted.replace(notationToken, (...args) => {
       const token: string = args[0];
       const offset: number = args.at(-3);
       const { pedals, clef, bar, chord, written, played, count } = args.at(-1);

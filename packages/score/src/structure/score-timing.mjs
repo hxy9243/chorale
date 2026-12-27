@@ -197,8 +197,10 @@ function collectVoiceFragments(tune, voiceIdFor) {
             append(element);
           } else if (element.el_type === 'bar') {
             append(element);
-            current().barType = element.type || '';
-            close(); // An empty leading repeat stays at offset zero and does not advance.
+            if (element.type !== 'bar_invisible') {
+              current().barType = element.type || '';
+              close(); // An empty leading repeat stays at offset zero and does not advance.
+            }
           } else if (element.el_type === 'note' && element.rest?.type === 'spacer') {
             // abcjs represents y as a note, but it is only horizontal layout space.
             append(element);

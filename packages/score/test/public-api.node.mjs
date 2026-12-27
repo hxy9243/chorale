@@ -523,9 +523,53 @@ test('preserveInlineTempo keeps SVG tempo labels while keeping audio, tuplets, g
     const grace = v1.find((n) => n.style === 'grace');
     const next = v1[v1.indexOf(grace) + 1];
     assert.ok(Math.abs(next.start - (grace.start + grace.duration)) < 1e-6);
-    assert.equal(timeline.measures.length, 3);
-    assert.deepEqual(timeline.measures.map((m) => m.measureNumber), [0, 1, 2]);
+    const mNums = timeline.measures.map((m) => m.measureNumber);
+    assert.equal(mNums.length, 3);
+    assert.deepEqual(mNums, [0, 1, 2]);
   } finally {
     container.remove();
   }
+});
+
+test('inline tempo after decorations or annotations does not split measures into bar_invisible', () => {
+  const source = [
+    'X:1', 'M:2/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:E',
+    'V:1 treble', '!f![Q:1/4=82]"^sostenuto" F2 | "^ten."[Q:1/4=33] G/2 A/2 !ff![Q:1/4=35] B | E2 |]',
+    'V:2 bass', 'E,,2 | E,,2 | E,,2 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, source, { add_classes: true }, { preserveInlineTempo: true });
+    const barCounts = {};
+    for (const group of tune.engraver?.staffgroups ?? []) {
+      for (let vi = 0; vi < group.voices.length; vi++) {
+        barCounts[vi] = (barCounts[vi] ?? 0) + group.voices[vi].children.filter((el) => el.type === 'bar').length;
+      }
+    }
+    assert.deepEqual(barCounts, { 0: 3, 1: 3 });
+    const timeline = scoreTimeline(tune);
+    assert.deepEqual(timeline.measures.map((m) => m.measureNumber), [0, 1, 2]);
+    for (const ev of timeline.events) {
+      const mms = [...new Set((ev.elements?.flat() ?? []).flatMap((el) => [...(el?.classList ?? [])].filter((c) => /^abcjs-mm\d+$/.test(c)).map((c) => Number(c.slice(8)))))];
+      for (const mm of mms) assert.equal(mm, ev.measureNumber);
+    }
+    assert.match(container.textContent ?? '', /82/);
+    assert.match(container.textContent ?? '', /33/);
+    assert.match(container.textContent ?? '', /35/);
+  } finally {
+    container.remove();
+  }
+});
+
+test('partial-tie chord with grace note preserves untied chord tone duration', () => {
+  const source = ['X:1', 'M:4/4', 'L:1/4', 'Q:1/4=120', 'K:C', '{/d}[CE-] [CE] c2 |]'].join('\n');
+  const [tune] = parseCompatibleAbc(source);
+  const notes = tune.setUpAudio({ chordsOff: true }).tracks[0].filter((e) => e.cmd === 'note');
+  const grace = notes.find((n) => n.style === 'grace');
+  const cNote = notes.find((n) => n.style !== 'grace' && n.pitch === 60 && n.start < 0.25);
+  const eNote = notes.find((n) => n.style !== 'grace' && n.pitch === 64 && n.start < 0.25);
+  assert.ok(grace && cNote && eNote);
+  assert.ok(Math.abs((cNote.start + cNote.duration) - 0.25) < 1e-6);
+  assert.ok(Math.abs((eNote.start + eNote.duration) - 0.5) < 1e-6);
 });

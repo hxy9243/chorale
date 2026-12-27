@@ -947,6 +947,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               duration: totalDurationMsRef.current / 1000 * playbackSpeedRef.current,
             };
             setChordsEnabled(next);
+            setIsPlaying(false);
+            setPlaybackSpeed(1);
             setLoadedTransport(null);
             setSynthGeneration((generation) => generation + 1);
           }}

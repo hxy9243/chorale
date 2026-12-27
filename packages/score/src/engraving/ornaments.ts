@@ -223,7 +223,10 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
         if (elem.el_type === 'key' || elem.el_type === 'keySignature') {
           keyAcc = keyAccidentalsFor(elem);
         } else if (elem.el_type === 'bar') {
-          barAcc = new Map<number, number>();
+          if (elem.type !== 'bar_invisible') {
+            barAcc = new Map<number, number>();
+            lastMainAnchor = null;
+          }
         } else if (elem.el_type === 'clef') {
           if (elem.transpose) transpose = elem.transpose;
           if (elem.type?.includes('-8')) transpose = -12;
@@ -587,23 +590,29 @@ function applyPlansToSequence(
           }
           for (let c = 0; c < chordEvents.length; c++) {
             const ce = chordEvents[c];
+            const noteEnd = Math.min(bodyEnd, onset + (ce.duration ?? fullDuration));
+            const noteDur = Math.max(0, noteEnd - bodyStart);
+            if (noteDur <= 1e-6) continue;
             if (c === topIdx) {
               nextTrack.push(...realizeOrnament(
                 ce,
                 mainPlan.ornament,
                 bodyStart,
-                bodyDuration,
+                noteDur,
                 mainPlan.upperPitch,
                 mainPlan.lowerPitch,
                 secondsPerWhole,
               ));
             } else {
-              nextTrack.push({ ...ce, start: bodyStart, duration: bodyDuration });
+              nextTrack.push({ ...ce, start: bodyStart, duration: noteDur });
             }
           }
         } else {
           for (const ce of chordEvents) {
-            nextTrack.push({ ...ce, start: bodyStart, duration: bodyDuration });
+            const noteEnd = Math.min(bodyEnd, onset + (ce.duration ?? fullDuration));
+            const noteDur = Math.max(0, noteEnd - bodyStart);
+            if (noteDur <= 1e-6) continue;
+            nextTrack.push({ ...ce, start: bodyStart, duration: noteDur });
           }
         }
       }
