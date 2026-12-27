@@ -1,6 +1,6 @@
 {
   "name": "@chorale/score",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shared score editing, playback, engraving, and export for Chorale.",
   "license": "MIT",
   "type": "module",
@@ -48,6 +48,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
+    "check:alignment": "node scripts/check-alignment.mjs",
     "prepack": "npm run build",
     "pretest": "npm run build",
     "test": "node --test test/*.node.mjs"

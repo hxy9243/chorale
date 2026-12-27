@@ -12,7 +12,7 @@ import {
   type ScoreVideoVisualization,
   type RenderableSystem,
 } from './scoreVideoRenderer';
-import { hideSyntheticTupletRests, initAbcjsSynth, prepareAbcForPlayback } from '../utils/abcAudio';
+import { initAbcjsSynth, renderEngravedScore } from '../utils/abcAudio';
 import { scanScoreSystems } from './scoreSystemScanner';
 import { isFirstMeasurePickup, isFirstMeasurePickupAbc } from './scoreSnapshot';
 import { secondsPerWholeNote, waterfallNotesFromNoteMap, type WaterfallNote } from './waterfallPlayback';
@@ -318,9 +318,8 @@ export async function extractScoreSystems(
     cleanupContainer = container;
 
     try {
-      const preparedAbc = prepareAbcForPlayback(source);
       const strokeColor = theme === 'dark' ? '#f8fafc' : '#1c1917';
-      const tunes = abcjs.renderAbc(container, preparedAbc, {
+      const tunes = renderEngravedScore(container, source, {
         responsive: 'resize',
         scale: 1.2,
         staffwidth: 780,
@@ -332,8 +331,6 @@ export async function extractScoreSystems(
         add_classes: true,
         foregroundColor: strokeColor,
       });
-
-      hideSyntheticTupletRests(source, tunes);
 
       const tune = tunes?.[0];
       activeTune = tune;

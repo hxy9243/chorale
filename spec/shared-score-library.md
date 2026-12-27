@@ -9,6 +9,10 @@ source_files:
   - packages/score/src/structure.ts
   - packages/score/src/editing.ts
   - packages/score/src/engraving.ts
+  - packages/score/src/engraving/abcjs.ts
+  - packages/score/src/engraving/abcjs-compatibility.ts
+  - packages/score/src/engraving/staff-alignment.ts
+  - packages/score/scripts/check-alignment.mjs
   - packages/score/src/playback.ts
   - packages/score/src/waterfall.ts
   - packages/score/src/musicxml.ts
@@ -43,6 +47,16 @@ Chorale owns the source for one versioned npm workspace package, `@chorale/score
 | `@chorale/score/video` | Render frames for sheet and waterfall video. Applications own the encoding and save flow. |
 
 The structure and editing entries work without a DOM. Written range operations reject compressed multi-measure rests until the caller expands them. Engraving, MusicXML conversion, and print use browser DOM APIs. For MusicXML import, the headless bridge provides its DOM and strict XML validation. Playback and rendering use explicit time and rendering contexts. React, Electron, the document store, and the MCP runtime belong to the application layer.
+
+## Staff alignment
+
+Use `renderEngravedScore` for sheet output. abcjs needs an anchor for each event within a tuplet. An invisible rest can leave the bracket open and carry the tuplet multiplier into ordinary notes or another voice. The shared renderer gives these rests layout anchors and hides their glyphs after engraving. Their durations and the editable ABC stay intact.
+
+MusicXML conversion can emit multi-digit tuplet fields, silent rests inside chord brackets, and clef changes adjacent to pedal marks or just before a barline. The shared abcjs compatibility layer preserves the actual tuplet ratio and event count in the parsed score, removes silent placeholders from pitched chords, and places clef changes on the next note's side of the boundary. Rendering and timing use the same preparation. The stored ABC and original MusicXML remain available for editing and reimport.
+
+abcjs applies its system-end alignment as a forward pass across voices. The renderer also joins closing thin bar strokes within one staff space when the staves have equal bar counts and close at the same layout time.
+
+Use `findStaffBarlineMismatches` on the returned tune to find systems where staves have different numbers of barlines or disagree on a barline's horizontal position. From the Chorale repository root, build the score workspace and run `npm run check:alignment --workspace @chorale/score -- /path/to/score.musicxml /path/to/cached.abc`. The command accepts multiple files and reports parsed measure counts, source MusicXML measure counts where available, and displaced barlines as JSON. It exits with an error for a count mismatch or displaced barline. Compare the original file and cached ABC to locate conversion errors separately from layout errors.
 
 ## File formats
 

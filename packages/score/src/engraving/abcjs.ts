@@ -1,5 +1,7 @@
 import abcjs from 'abcjs';
+import { parseCompatibleAbc, prepareCompatibleAbc, restoreExtendedTuplets, type ParsedTuneLines } from './abcjs-compatibility.js';
 import { restoreSourcePrograms } from './programs.js';
+import { alignClosingBarlines } from './staff-alignment.js';
 
 const ABC_MUSIC_TOKEN = /"(?:\\.|[^"\\])*"?|%.*|![^!]*!|\+[^+]*\+|\[([A-Za-z]:[^\]]*)\]|(\(\d(?::\d*){0,2}[ \t]*)x|\b([ZX])(\d+)\b|([_^=]*[A-Ga-g][,']*)10(?=[^0-9]|$)/g;
 const HAIRPIN_DECORATION_PATTERN = /![<>][()]!/g;
@@ -115,19 +117,16 @@ export function prepareAbcForEngraving(abc: string, options?: EngravingPreparati
 type ParsedTupletElement = {
   el_type?: string;
   duration?: number;
+  startChar?: number;
+  endChar?: number;
+  rest?: { type: string };
   startTriplet?: number;
   endTriplet?: boolean;
   tripletMultiplier?: number;
   tripletR?: number;
 };
 
-type ParsedAudioTune = abcjs.TuneObject & {
-  lines?: Array<{
-    staff?: Array<{
-      voices?: ParsedTupletElement[][];
-    }>;
-  }>;
-};
+type ParsedAudioTune = abcjs.TuneObject & { lines?: { staff?: { voices?: ParsedTupletElement[][] }[] }[] };
 
 /**
  * abcjs's MIDI sequencer does not clear its active multiplier when the same
@@ -208,7 +207,7 @@ export function configureAudioPlayback(
 
   let audioTunes = audioTuneCache.get(originalAbc);
   if (!audioTunes) {
-    audioTunes = abcjs.parseOnly(prepareAbcForAudio(originalAbc));
+    audioTunes = parseCompatibleAbc(prepareAbcForAudio(originalAbc));
     restoreSourcePrograms(audioTunes, originalAbc);
     resolveSelfContainedTuplets(audioTunes);
 
@@ -238,9 +237,7 @@ export function renderPlaybackScore(
   options?: abcjs.AbcVisualParams,
 ): abcjs.TuneObject[] {
   try {
-    const prepared = prepareAbcForEngraving(source);
-    const tunes = options ? abcjs.renderAbc(target, prepared, options) : abcjs.renderAbc(target, prepared);
-    hideSyntheticTupletRests(source, tunes, { engraving: true });
+    const tunes = renderEngravedScore(target, source, options);
     configureAudioPlayback(source, tunes);
     tunes.forEach((tune) => tune.setTiming?.(tune.getBpm?.()));
     return tunes;
@@ -249,6 +246,61 @@ export function renderPlaybackScore(
     target.replaceChildren();
     throw error;
   }
+}
+
+export function renderEngravedScore(
+  target: HTMLElement,
+  source: string,
+  options?: abcjs.AbcVisualParams,
+  preparation?: EngravingPreparationOptions,
+): abcjs.TuneObject[] {
+  const { prepared, syntheticRests } = prepareAbc(source, { ...preparation, engraving: true });
+  // Provide anchors before abcjs measures candidate line wraps, which happens
+  // before its afterParsing hook. Work in abcjs's LF-normalized coordinates.
+  const { notation, tuplets } = prepareCompatibleAbc(prepared);
+  const glyphs = notation.split('');
+  if (notation.includes('x') && /\(\d/.test(notation)) {
+    const tunes = abcjs.parseOnly(notation);
+    for (const tune of tunes) {
+      restoreExtendedTuplets(tune, tuplets);
+      const active = new Set<string>();
+      for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+        for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
+          for (const [voiceIndex, voice] of (staff?.voices ?? []).entries()) {
+            const key = `${staffIndex}:${voiceIndex}`;
+            for (const event of voice ?? []) {
+              if (event.startTriplet) active.add(key);
+              if (active.has(key) && event.rest?.type === 'invisible' && event.startChar !== undefined && event.endChar !== undefined) {
+                const fragment = notation.slice(event.startChar, event.endChar);
+                const tokens = fragment.matchAll(/"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(x)/g);
+                for (const match of tokens) {
+                  if (!match[1]) continue;
+                  const offset = event.startChar + match.index;
+                  glyphs[offset] = 'z';
+                  syntheticRests.add(offset);
+                  break;
+                }
+              }
+              if (event.endTriplet) active.delete(key);
+            }
+          }
+        }
+      }
+    }
+  }
+  const renderOptions: abcjs.AbcVisualParams | undefined = tuplets.size ? {
+    ...options,
+    afterParsing(tune, tuneNumber, abcString) {
+      restoreExtendedTuplets(tune, tuplets);
+      options?.afterParsing?.(tune, tuneNumber, abcString);
+      return tune;
+    },
+  } : options;
+  const renderSource = glyphs.join('');
+  const tunes = renderOptions ? abcjs.renderAbc(target, renderSource, renderOptions) : abcjs.renderAbc(target, renderSource);
+  hideRestGlyphs(tunes, syntheticRests);
+  tunes.forEach(alignClosingBarlines);
+  return tunes;
 }
 
 type EngravedSelectable = {
@@ -279,8 +331,11 @@ export function hideSyntheticTupletRests(
   options?: EngravingPreparationOptions & { engraving?: boolean },
 ): void {
   if (!originalAbc || !tunes?.length) return;
-
   const { syntheticRests } = prepareAbc(originalAbc, options);
+  hideRestGlyphs(tunes, syntheticRests);
+}
+
+function hideRestGlyphs(tunes: abcjs.TuneObject[], syntheticRests: Set<number>): void {
   if (syntheticRests.size === 0) return;
 
   for (const tune of tunes as TuneWithEngraver[]) {

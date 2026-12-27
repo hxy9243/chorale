@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import JSZip from 'jszip';
 import { buildScoreTiming, prepareAbcWithMap } from '@chorale/score/structure';
 import { deleteMeasures, getAbcCompletions, insertMeasures, replaceMeasures, sliceMeasureRange } from '@chorale/score/editing';
-import { hideSyntheticTupletRests, measureHighlightBounds, prepareAbcForEngraving, scanScoreSystems } from '@chorale/score/engraving';
+import { findStaffBarlineMismatches, hideSyntheticTupletRests, measureHighlightBounds, parseCompatibleAbc, prepareAbcForEngraving, renderEngravedScore, scanScoreSystems } from '@chorale/score/engraving';
 import { scoreTimeline } from '@chorale/score/playback';
 import { indexNoteWindow, pianoKeys, visibleNotes } from '@chorale/score/waterfall';
 import { exportToMusicXml, extractMusicXml, parseMusicXmlForImport } from '@chorale/score/musicxml';
@@ -98,6 +98,27 @@ test('engraving hides a synthetic tuplet rest after expanded rest bars', () => {
   }
 });
 
+test('engraving keeps staves aligned when tuplets contain invisible rests', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', '%%score { T | B }', 'K:C',
+    'V:T clef=treble', '(5:4:5 CxDEx | (3:2:3 CxD E2 |]',
+    'V:B clef=bass', 'C,4 | C,4 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    assert.throws(() => abcjs.renderAbc(container, prepareAbcForEngraving(source), { add_classes: true }));
+    for (const wrap of [undefined, { preferredMeasuresPerLine: 1 }]) {
+      const [tune] = renderEngravedScore(container, source, { add_classes: true, staffwidth: 450, wrap });
+      assert.deepEqual(findStaffBarlineMismatches(tune), []);
+      assert.equal(container.querySelectorAll('.abcjs-rest[visibility="hidden"]').length, 3);
+      assert.equal(container.querySelectorAll('.abcjs-note[visibility="hidden"]').length, 0);
+    }
+  } finally {
+    container.remove();
+  }
+});
+
 test('playback emits stable note identities and score-time seconds', () => {
   const [tune] = abcjs.parseOnly(abc);
   tune.setTiming = () => [];
@@ -106,6 +127,52 @@ test('playback emits stable note identities and score-time seconds', () => {
   assert.ok(Math.abs(timeline.notes[1].onsetSeconds - 2) < .001);
   assert.ok(Math.abs(timeline.duration - 4) < .001);
   assert.notEqual(timeline.notes[0].id, timeline.notes[1].id);
+});
+
+test('engraving connects closing bar strokes without concealing mismatched durations', () => {
+  const source = [
+    'X:1', 'M:4/4', 'L:1/4', '%%score { (T U) | B }', 'K:C',
+    'V:T', 'C3 C63/64 |', 'V:U', 'G4 |', 'V:B clef=bass', 'C,4 |',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const options = { add_classes: true, staffwidth: 450 };
+  try {
+    const [original] = abcjs.renderAbc(container, source, options);
+    const [mismatch] = findStaffBarlineMismatches(original);
+    assert.equal(mismatch.moved[0].bar, 1);
+    const [aligned] = renderEngravedScore(container, source, options);
+    assert.deepEqual(findStaffBarlineMismatches(aligned), []);
+    assert.ok(container.querySelector('[data-name="bar"][transform^="translate("]'));
+    const [underfilled] = renderEngravedScore(container, source.replace('C,4', 'C,3 C,/2'), options);
+    assert.equal(findStaffBarlineMismatches(underfilled)[0].moved[0].bar, 1);
+  } finally {
+    container.remove();
+  }
+});
+
+test('engraving and timing preserve long tuplets and normalize converted clefs and chords', () => {
+  const source = [
+    'X:1', 'T:(13:12:13 is text here', 'M:12/8', 'L:1/8', 'Q:1/4=120', '%%score { T | B }', 'K:C',
+    'V:T clef=treble', '(13:12:13 CDEFGABcdefgx | [xCE]12 |]',
+    'V:B clef=bass', 'C,12!ped-up![K:treble] | C12 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [parsed] = parseCompatibleAbc(source);
+    parsed.setTiming = () => [];
+    const timeline = scoreTimeline(parsed);
+    assert.equal(timeline.notes.length, 16);
+    assert.ok(Math.abs(timeline.notes.at(-1).onsetSeconds - 3) < .001);
+    assert.ok(Math.abs(timeline.duration - 6) < .001);
+    const [engraved] = renderEngravedScore(container, source, { add_classes: true, staffwidth: 520 });
+    assert.deepEqual(findStaffBarlineMismatches(engraved), []);
+    assert.equal(container.querySelectorAll('.abcjs-rest[visibility="hidden"]').length, 1);
+    assert.match(container.textContent, /\(13:12:13 is text here/);
+  } finally {
+    container.remove();
+  }
 });
 
 test('waterfall lays out a piano key and selects the visible note window', () => {

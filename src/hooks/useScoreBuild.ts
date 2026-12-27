@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import abcjs from 'abcjs';
 import type { BuildResult, FileDocument } from '../types/document';
-import { prepareAbcForEngraving, prepareAbcForPlayback } from '../utils/abcAudio';
+import { parseCompatibleAbc, prepareAbcForPlayback, renderEngravedScore } from '../utils/abcAudio';
 
 export type BuildStatus = 'idle' | 'building' | 'valid' | 'invalid';
 
@@ -79,8 +79,8 @@ export function useScoreBuild({
     const timeout = window.setTimeout(() => {
       try {
         const parsedTunes = typeof abcjs.parseOnly === 'function'
-          ? abcjs.parseOnly(prepareAbcForPlayback(displayAbc))
-          : abcjs.renderAbc(document.createElement('div'), prepareAbcForEngraving(displayAbc));
+          ? parseCompatibleAbc(prepareAbcForPlayback(displayAbc))
+          : renderEngravedScore(document.createElement('div'), displayAbc);
         if (requestId !== buildRequestRef.current) return;
 
         const result: BuildResult = {

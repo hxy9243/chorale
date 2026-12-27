@@ -1,7 +1,6 @@
-import abcjs from 'abcjs';
 import type { Annotation, RangeAnnotation, ScoreInfo } from './types.js';
 import { chordStaffSpacing, packChordBadgeIntervals } from '../engraving/annotations.js';
-import { hideSyntheticTupletRests, prepareAbcForEngraving } from '../engraving/abcjs.js';
+import { renderEngravedScore } from '../engraving/abcjs.js';
 import { parseAbcHeaderMetadata } from '../editing/metadata.js';
 import { extractBBoxFromElement, scanScoreSystems } from '../engraving/systems.js';
 
@@ -95,7 +94,6 @@ export const generateScorePdfHtml = ({
     const chordAnnotations = annotations.filter((a) => a.kind === 'chord');
     const hasChords = chordAnnotations.length > 0;
 
-    const preparedAbc = prepareAbcForEngraving(abcSource);
     const baseSpacing = chordStaffSpacing();
 
     const spacing = {
@@ -106,7 +104,7 @@ export const generateScorePdfHtml = ({
     };
 
     try {
-      const tunes = abcjs.renderAbc(container, preparedAbc, {
+      renderEngravedScore(container, abcSource, {
         responsive: 'resize',
         scale: 1,
         staffwidth: 740,
@@ -121,7 +119,6 @@ export const generateScorePdfHtml = ({
         },
         add_classes: true,
       });
-      hideSyntheticTupletRests(abcSource, tunes, { engraving: true });
     } catch (error) {
       throw new ScorePdfExportError('Failed to engrave score with abcjs.', error);
     }

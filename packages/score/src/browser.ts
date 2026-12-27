@@ -1,4 +1,4 @@
-export { prepareAbcForEngraving, hideSyntheticTupletRests, scanScoreSystems, measureHighlightBounds } from './engraving.js';
+export { prepareAbcForEngraving, hideSyntheticTupletRests, renderEngravedScore, parseCompatibleAbc, findStaffBarlineMismatches, scanScoreSystems, measureHighlightBounds } from './engraving.js';
 export {
   parseAbcHeaderMetadata, updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './editing.js';

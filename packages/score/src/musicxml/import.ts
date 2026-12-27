@@ -54,12 +54,12 @@ export function parseMusicXmlToAbc(xmlContent: string): string {
   return parseMusicXmlForImport(xmlContent).abc;
 }
 
-export function parseMusicXmlForImport(xmlContent: string): { abc: string; warnings: string[] } {
+export function parseMusicXmlForImport(xmlContent: string, { cache = true } = {}): { abc: string; warnings: string[] } {
   if (!xmlContent || !xmlContent.trim()) {
     throw new Error('Empty MusicXML content provided.');
   }
 
-  if (xmlToAbcCache.has(xmlContent)) {
+  if (cache && xmlToAbcCache.has(xmlContent)) {
     return xmlToAbcCache.get(xmlContent)!;
   }
 
@@ -81,7 +81,7 @@ export function parseMusicXmlForImport(xmlContent: string): { abc: string; warni
       throw new Error('MusicXML conversion produced no notation.');
     }
 
-    if (xmlToAbcCache.size >= MAX_XML_CACHE_SIZE) {
+    if (cache && xmlToAbcCache.size >= MAX_XML_CACHE_SIZE) {
       const firstKey = xmlToAbcCache.keys().next().value;
       if (firstKey !== undefined) {
         xmlToAbcCache.delete(firstKey);
@@ -89,7 +89,7 @@ export function parseMusicXmlForImport(xmlContent: string): { abc: string; warni
     }
     const warning = typeof output === 'string' ? undefined : output?.warningMessage?.trim();
     const result = { abc, warnings: warning ? [warning] : [] };
-    xmlToAbcCache.set(xmlContent, result);
+    if (cache) xmlToAbcCache.set(xmlContent, result);
 
     return result;
   } catch (error: any) {
