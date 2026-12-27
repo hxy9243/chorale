@@ -4,4 +4,17 @@ export { parseCompatibleAbc } from './engraving/abcjs-compatibility.js';
 export * from './engraving/annotations.js';
 export * from './engraving/systems.js';
 export { measureHighlightBounds } from './engraving/measure-bounds.js';
+export { buildMeasureTimingEvents, mountProgressiveScore, splitAbcIntoSystemChunks } from './engraving/progressive.js';
 export type { EngravingPreparationOptions } from './engraving/abcjs.js';
+export type {
+  MountProgressiveScoreOptions,
+  ProgressiveAudioNote,
+  ProgressiveAudioTimeline,
+  ProgressiveChunkState,
+  ProgressiveScoreController,
+  ProgressiveScoreTimeline,
+  ProgressiveTimingEvent,
+  SplitAbcOptions,
+  SplitAbcResult,
+  SystemChunk,
+} from './engraving/progressive.js';

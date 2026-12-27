@@ -1,4 +1,16 @@
-export { DEFAULT_SCORE_ENGRAVING_OPTIONS, prepareAbcForEngraving, hideSyntheticTupletRests, renderEngravedScore, parseCompatibleAbc, findStaffBarlineMismatches, scanScoreSystems, measureHighlightBounds } from './engraving.js';
+export {
+  DEFAULT_SCORE_ENGRAVING_OPTIONS,
+  prepareAbcForEngraving,
+  hideSyntheticTupletRests,
+  renderEngravedScore,
+  parseCompatibleAbc,
+  findStaffBarlineMismatches,
+  scanScoreSystems,
+  measureHighlightBounds,
+  buildMeasureTimingEvents,
+  mountProgressiveScore,
+  splitAbcIntoSystemChunks,
+} from './engraving.js';
 export {
   parseAbcHeaderMetadata, updateAbcHeaderMetadata, validateKeySignature, validateMeter, validateTempo,
 } from './editing.js';

@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import JSZip from 'jszip';
 import { buildScoreTiming, prepareAbcWithMap } from '@chorale/score/structure';
 import { deleteMeasures, getAbcCompletions, insertMeasures, replaceMeasures, sliceMeasureRange } from '@chorale/score/editing';
-import { DEFAULT_SCORE_ENGRAVING_OPTIONS, findStaffBarlineMismatches, hideSyntheticTupletRests, measureHighlightBounds, parseCompatibleAbc, prepareAbcForEngraving, renderEngravedScore, scanScoreSystems } from '@chorale/score/engraving';
+import { DEFAULT_SCORE_ENGRAVING_OPTIONS, findStaffBarlineMismatches, hideSyntheticTupletRests, measureHighlightBounds, mountProgressiveScore, parseCompatibleAbc, prepareAbcForEngraving, renderEngravedScore, scanScoreSystems } from '@chorale/score/engraving';
 import { scoreTimeline } from '@chorale/score/playback';
 import { indexNoteWindow, pianoKeys, visibleNotes } from '@chorale/score/waterfall';
 import { exportToMusicXml, extractMusicXml, parseMusicXmlForImport } from '@chorale/score/musicxml';
@@ -729,6 +729,76 @@ test('preserves barlines with percent in quoted chords, drops {x}/{/xx} grace re
     const v2End = Math.max(...seq.tracks[1].filter((e) => e.cmd === 'note').map((n) => n.start + n.duration));
     assert.ok(Math.abs(maxEnd - v2End) < 0.01, `expected aligned end, got ${maxEnd} vs ${v2End}`);
   } finally {
+    container.remove();
+  }
+});
+
+test('MusicXML emits per-voice MIDI program numbers and progressive rendering preserves them with synced tempo', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Violin 1</part-name>
+      <midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>41</midi-program></midi-instrument>
+    </score-part>
+    <score-part id="P2">
+      <part-name>Violoncello</part-name>
+      <midi-instrument id="P2-I1"><midi-channel>2</midi-channel><midi-program>43</midi-program></midi-instrument>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const imported = parseMusicXmlForImport(xml, { cache: false });
+  assert.match(imported.abc, /^%%MIDI program 40$/m);
+  assert.match(imported.abc, /^%%MIDI program 42$/m);
+
+  const v1Lines = Array.from({ length: 16 }, (_, s) => {
+    const tempo = s === 2 ? '[Q:1/4=240]' : '';
+    return `${tempo}!>(! C4 | D4 | E4 | F4!>)! | %${(s + 1) * 4}`;
+  }).join('\n');
+  const v2Lines = Array.from({ length: 16 }, (_, s) => `C,4 | D,4 | E,4 | F,4 | %${(s + 1) * 4}`).join('\n');
+  const progAbc = [
+    'X:1', 'T:Quartet', '%%score [ 1 2 ]', 'L:1/4', 'Q:1/4=120', 'M:4/4', 'I:linebreak $', 'K:C',
+    'V:1 treble nm="Violin 1"', '%%MIDI program 40',
+    'V:2 bass nm="Violoncello"', '%%MIDI program 42',
+    'V:1', v1Lines, 'V:2', v2Lines,
+  ].join('\n');
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const svgProto = window.SVGElement.prototype;
+  const hadGetBBox = 'getBBox' in svgProto;
+  const prevGetBBox = svgProto.getBBox;
+  svgProto.getBBox = () => ({ x: 0, y: 0, width: 690, height: 180 });
+  try {
+    const prog = mountProgressiveScore(container, progAbc, {
+      systemsPerChunk: 4,
+      initialChunks: 1,
+      minSystemsForProgressive: 8,
+      minChars: 100,
+      engravingOptions: { preserveInlineTempo: true },
+      renderOptions: { add_classes: true, oneSvgPerLine: true, staffwidth: 690 },
+    });
+    assert.ok(prog);
+    const trackPrograms = prog.timeline.audio.tracks.map((track) => track.find((e) => e.cmd === 'program')?.instrument);
+    assert.deepEqual(trackPrograms, [40, 42]);
+    assert.ok(Math.abs(prog.timeline.duration - 128) < 0.05, `expected ~128s, got ${prog.timeline.duration}`);
+    assert.equal(prog.timeline.measures.length, 64);
+    prog.disconnect();
+  } finally {
+    if (hadGetBBox) svgProto.getBBox = prevGetBBox;
+    else delete svgProto.getBBox;
     container.remove();
   }
 });

@@ -114,7 +114,7 @@ export function parseMusicXmlForImport(xmlContent: string, { cache = true } = {}
     if (document.getElementsByTagName('parsererror').length || !['score-partwise', 'score-timewise'].includes(root?.localName)) {
       throw new Error('Expected a valid MusicXML score document.');
     }
-    const output = convertMusicXmlToAbc(normalizeMusicXmlDirections(xmlContent));
+    const output = convertMusicXmlToAbc(normalizeMusicXmlDirections(xmlContent), { m: 1 });
     const abc = typeof output === 'string' ? output : output?.result;
 
     if (!abc || !abc.trim()) {

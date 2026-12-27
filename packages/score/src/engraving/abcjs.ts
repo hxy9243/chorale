@@ -135,8 +135,8 @@ export function prepareAbcForPlayback(abc: string): string {
  * dynamics such as `!pp!` remain intact, and replacing only the hairpin tokens
  * with whitespace leaves notes, durations, and source offsets unchanged.
  */
-export function prepareAbcForAudio(abc: string): string {
-  return prepareAbcForPlayback(abc)
+export function prepareAbcForAudio(abc: string, options?: { engraving?: boolean }): string {
+  return prepareAbc(abc, { engraving: options?.engraving ?? false, preserveInlineTempo: false }).prepared
     .replace(HAIRPIN_DECORATION_PATTERN, (decoration) => ' '.repeat(decoration.length));
 }
 
@@ -182,7 +182,7 @@ type ParsedAudioTune = abcjs.TuneObject & { lines?: { staff?: { voices?: ParsedT
  * 3. Tuplets starting on an invisible rest (`(3x/ ...`) can collapse the final
  *    note's duration to `0`.
  */
-function resolveAudioTuplets(tunes: abcjs.TuneObject[]): void {
+export function resolveAudioTuplets(tunes: abcjs.TuneObject[]): void {
   for (const tune of tunes as ParsedAudioTune[]) {
     for (const line of tune.lines ?? []) {
       for (const staff of line.staff ?? []) {
@@ -827,7 +827,10 @@ export function renderEngravedScore(
     // abcjs's wrap layout can leave an undefined voice slot in createABCVoice on
     // certain multi-voice lyric scores. Retry once without wrap so valid scores
     // still engrave cleanly instead of failing.
-    if (options?.wrap && error instanceof TypeError && /reading 'length'/.test(error.message)) {
+    const message = typeof (error as { message?: unknown } | null)?.message === 'string'
+      ? (error as { message: string }).message
+      : String(error);
+    if (options?.wrap && /reading 'length'/.test(message)) {
       target.replaceChildren?.();
       const { wrap: _wrap, ...noWrapOptions } = renderOptions;
       tunes = abcjs.renderAbc(target, renderSource, noWrapOptions);
