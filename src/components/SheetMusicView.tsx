@@ -1,4 +1,4 @@
-import { measureHighlightBounds } from '@chorale/score/engraving';
+import { DEFAULT_SCORE_ENGRAVING_OPTIONS, measureHighlightBounds } from '@chorale/score/engraving';
 import type { AnalysisDisplay, AnalysisFinding } from '../analysis/types';
 import { parseMeterBeatGrid } from '../music/meterPosition';
 import { keepAnalysisFinding } from '../analysis/scoreAnalysis';
@@ -734,13 +734,7 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
       const spacing = chordStaffSpacing();
       const tunes = renderPlaybackScore(containerRef.current, abcCode, {
         responsive: 'resize',
-        scale: 1,
-        staffwidth: 740,
-        wrap: {
-          minSpacing: 1.5,
-          maxSpacing: 3,
-          preferredMeasuresPerLine: 4,
-        },
+        ...DEFAULT_SCORE_ENGRAVING_OPTIONS,
         // abcjs's render-option format whitelist omits these supported spacing
         // fields, so apply them to the parsed tune consumed by the renderer.
         afterParsing: (tune) => {

@@ -11,6 +11,16 @@ export interface PreparedAbcWithMap {
   toOriginalOffset: (offset: number) => number;
 }
 
+export const DEFAULT_SCORE_ENGRAVING_OPTIONS: Readonly<Pick<abcjs.AbcVisualParams, 'scale' | 'staffwidth' | 'wrap'>> = Object.freeze({
+  scale: 1,
+  staffwidth: 740,
+  wrap: Object.freeze({
+    minSpacing: 1.5,
+    maxSpacing: 3,
+    preferredMeasuresPerLine: 4,
+  }),
+});
+
 export interface EngravingPreparationOptions {
   /** Preserve the authored tempo changes when the host plays the engraved tune. */
   preserveInlineTempo?: boolean;

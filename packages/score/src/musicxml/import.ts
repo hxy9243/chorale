@@ -54,6 +54,13 @@ export function parseMusicXmlToAbc(xmlContent: string): string {
   return parseMusicXmlForImport(xmlContent).abc;
 }
 
+export function normalizeMusicXmlDirections(xmlContent: string): string {
+  // @educandu/abc-tools only recognizes pedal start/stop and throws
+  // "wrong direction type" on MusicXML's standard discontinue attribute,
+  // aborting before emitting the ABC header and remaining parts.
+  return xmlContent.replace(/(<pedal\b[^>]*\btype\s*=\s*["'])discontinue(["'])/gi, '$1stop$2');
+}
+
 export function parseMusicXmlForImport(xmlContent: string, { cache = true } = {}): { abc: string; warnings: string[] } {
   if (!xmlContent || !xmlContent.trim()) {
     throw new Error('Empty MusicXML content provided.');
@@ -74,7 +81,7 @@ export function parseMusicXmlForImport(xmlContent: string, { cache = true } = {}
     if (document.getElementsByTagName('parsererror').length || !['score-partwise', 'score-timewise'].includes(root?.localName)) {
       throw new Error('Expected a valid MusicXML score document.');
     }
-    const output = convertMusicXmlToAbc(xmlContent);
+    const output = convertMusicXmlToAbc(normalizeMusicXmlDirections(xmlContent));
     const abc = typeof output === 'string' ? output : output?.result;
 
     if (!abc || !abc.trim()) {

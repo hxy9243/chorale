@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import JSZip from 'jszip';
 import { buildScoreTiming, prepareAbcWithMap } from '@chorale/score/structure';
 import { deleteMeasures, getAbcCompletions, insertMeasures, replaceMeasures, sliceMeasureRange } from '@chorale/score/editing';
-import { findStaffBarlineMismatches, hideSyntheticTupletRests, measureHighlightBounds, parseCompatibleAbc, prepareAbcForEngraving, renderEngravedScore, scanScoreSystems } from '@chorale/score/engraving';
+import { DEFAULT_SCORE_ENGRAVING_OPTIONS, findStaffBarlineMismatches, hideSyntheticTupletRests, measureHighlightBounds, parseCompatibleAbc, prepareAbcForEngraving, renderEngravedScore, scanScoreSystems } from '@chorale/score/engraving';
 import { scoreTimeline } from '@chorale/score/playback';
 import { indexNoteWindow, pianoKeys, visibleNotes } from '@chorale/score/waterfall';
 import { exportToMusicXml, extractMusicXml, parseMusicXmlForImport } from '@chorale/score/musicxml';
@@ -327,4 +327,51 @@ test('measure bounds span the complete system staff height', () => {
   const note = graphic('abcjs-note abcjs-mm4 abcjs-l1', 28, 160, 7, 70);
   const bar = graphic('abcjs-bar abcjs-mm4 abcjs-l1', 64, 155, 1, 104);
   assert.deepEqual(measureHighlightBounds(svg, 4, [note, bar]), { x: 12, y: 150, width: 52, height: 120 });
+});
+
+test('MusicXML normalizes pedal discontinue so conversion keeps headers and later parts', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Voice</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <direction><direction-type><pedal type="start"/></direction-type></direction>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+      <direction><direction-type><pedal type="discontinue"/></direction-type></direction>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const result = parseMusicXmlForImport(xml, { cache: false });
+  assert.match(result.abc, /^M:4\/4$/m);
+  assert.match(result.abc, /^L:/m);
+  assert.match(result.abc, /^K:/m);
+  assert.doesNotMatch(result.warnings.join('\n'), /wrong direction type/i);
+  assert.match(result.abc, /V:2/);
+});
+
+test('shared engraving defaults wrap long systems evenly', () => {
+  const source = abc.replace('C4 | C4 |]', 'C4 | D4 | E4 | F4 | G4 | A4 | B4 | c4 |]');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    renderEngravedScore(container, source, { add_classes: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS });
+    const systems = scanScoreSystems(container.querySelector('svg'));
+    assert.equal(systems.length, 2);
+    assert.equal(systems[0].minMeasure, 1);
+    assert.equal(systems[0].maxMeasure, 4);
+    assert.equal(systems[1].minMeasure, 5);
+    assert.equal(systems[1].maxMeasure, 8);
+  } finally {
+    container.remove();
+  }
 });
