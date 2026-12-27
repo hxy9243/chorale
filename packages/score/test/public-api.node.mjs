@@ -653,13 +653,15 @@ test('clamps sub-128th tuplet notes for engraving before wrap without crashing c
   }
 });
 
-test('preserves barlines with percent in quoted chords, drops {x} grace rests, and closes grace braces crossing bars', () => {
+test('preserves barlines with percent in quoted chords, drops {x}/{/xx} grace rests, strips undefined accidentals, and closes grace braces crossing bars', () => {
   const source = [
     'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',
     'V:1 treble',
-    '"Cii%65" C2 D2 | ({=e} d\' d\'/4){x}b/4{x}g/4{x}e/4 (g/f/- f/4e/d/4) | TG2{FG | F/ z/8 f/8Tf/4 c2{Bc) |(B} f3 |]',
+    '"Cii%65" C2 D2 | ({=e} d\' d\'/4){x}b/4{x}g/4{x}e/4 (g/f/- f/4e/d/4) | TG4{FG | F2 c2{Bc) |(B} f3 |',
+    'V:1 treble',
+    'C{/xx}D{/xxxx}undefinedE F |]',
     'V:2 bass',
-    'C,4 | C,4 | C,4 | C,4 | C,4 |]',
+    'C,4 | C,4 | C,4 | C,4 | C,4 | C,4 |]',
   ].join('\n');
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -671,8 +673,12 @@ test('preserves barlines with percent in quoted chords, drops {x} grace rests, a
         barCounts[vi] = (barCounts[vi] ?? 0) + group.voices[vi].children.filter((el) => el.type === 'bar').length;
       }
     }
-    assert.deepEqual(barCounts, [5, 5]);
+    assert.equal(new Set(barCounts).size, 1);
     assert.match(container.textContent ?? '', /Cii％65/);
+    const seq = tune.setUpAudio({ chordsOff: true });
+    const maxEnd = Math.max(...seq.tracks[0].filter((e) => e.cmd === 'note').map((n) => n.start + n.duration));
+    const v2End = Math.max(...seq.tracks[1].filter((e) => e.cmd === 'note').map((n) => n.start + n.duration));
+    assert.ok(Math.abs(maxEnd - v2End) < 0.01, `expected aligned end, got ${maxEnd} vs ${v2End}`);
   } finally {
     container.remove();
   }

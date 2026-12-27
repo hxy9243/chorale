@@ -10,9 +10,12 @@ const inlineFieldPrefixToken = /%[^\n]*|(?<prefixes>(?:"(?:\\.|[^"\\])*"|![^!\n]
 // comment (dropping the rest of the line, including barlines). Fullwidth '％'
 // matches abcjs's own '\%' rendering while keeping source lengths identical.
 const quotedPercentToken = /%[^\n]*|"(?:\\.|[^"\\])*"/g;
-// abcjs does not support invisible grace rests '{x}'; it drops the braces and
-// emits a phantom quarter-note invisible rest that breaks measure alignment.
-const invisibleGraceRestToken = /%[^\n]*|"(?:\\.|[^"\\])*"|\{x\}/g;
+// abcjs does not support invisible grace rests ({x}, {/xx}, {/xxxx}, {xxxx});
+// it drops the braces and emits phantom quarter-note rests that break alignment.
+const invisibleGraceRestToken = /%[^\n]*|"(?:\\.|[^"\\])*"|\{\/?[xz][\/xz]*\}/g;
+// Older MusicXML conversions emitted literal "undefined" for compound cautionary
+// accidentals; abcjs parses those letters as phantom d/e/f notes.
+const undefinedAccidentalToken = /%[^\n]*|"(?:\\.|[^"\\])*"|undefined(?=[A-Ga-g])/g;
 // abcjs crashes in createBeam when a closing slur ')' appears inside grace braces.
 const graceClosingSlurToken = /%[^\n]*|"(?:\\.|[^"\\])*"|\{([^}\n]*)\)\}/g;
 const graceBraceScanToken = /%[^\n]*|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{|\}|\|/g;
@@ -127,8 +130,12 @@ export function prepareCompatibleAbc(abc: string) {
       ))
       : line;
 
-    normalized = normalized.includes('{x}')
-      ? normalized.replace(invisibleGraceRestToken, (token) => (token === '{x}' ? '   ' : token))
+    normalized = normalized.includes('{')
+      ? normalized.replace(invisibleGraceRestToken, (token) => (token.startsWith('{') ? ' '.repeat(token.length) : token))
+      : normalized;
+
+    normalized = normalized.includes('undefined')
+      ? normalized.replace(undefinedAccidentalToken, (token) => (token === 'undefined' ? ' '.repeat(token.length) : token))
       : normalized;
 
     normalized = normalized.includes(')}')
