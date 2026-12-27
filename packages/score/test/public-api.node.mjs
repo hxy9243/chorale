@@ -624,8 +624,8 @@ test('hoists inline key/tempo fields past prefixes, normalizes grace closing slu
 
 test('clamps sub-128th tuplet notes for engraving before wrap without crashing createBeam', () => {
   const source = [
-    'X:1', 'M:3/4', 'L:1/4', 'Q:1/4=100', 'K:F',
-    'A- A/4(7:16:7(A/64=B/64^c/64d/64e/64f/64g/64) | a- a/4!<(!(7:16:7(a/64=b/64^c\'/64d\'/64e\'/64f\'/64g\'/64)!<)! |]',
+    'X:1', 'M:9/8', 'L:1/4', 'Q:1/4=100', 'K:F',
+    '!p! A3-"_cresc." A- A/4(7:16:7(A/64=B/64^c/64d/64e/64f/64g/64) | a3- a- a/4!<(!(7:16:7(a/64=b/64^c\'/64d\'/64e\'/64f\'/64g\'/64)!<)! |]',
   ].join('\n');
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -641,6 +641,12 @@ test('clamps sub-128th tuplet notes for engraving before wrap without crashing c
       { preserveInlineTempo: true },
     );
     assert.ok(tune);
+    const tupletStarts = tune.lines.flatMap((l) => (l.staff ?? []).flatMap((s) => (s.voices ?? []).flatMap((v) => v.filter((e) => e.startTriplet))));
+    assert.equal(tupletStarts.length, 2);
+    for (const ev of tupletStarts) {
+      assert.equal(ev.duration, 1 / 128);
+      assert.ok(Math.abs(ev.tripletMultiplier - 8 / 7) < 1e-6, `expected 8/7, got ${ev.tripletMultiplier}`);
+    }
     const seq = tune.setUpAudio({ chordsOff: true });
     const notes = seq.tracks[0].filter((e) => e.cmd === 'note');
     const bad = notes.filter((e) => !Number.isFinite(e.duration) || e.duration <= 0);
@@ -653,15 +659,15 @@ test('clamps sub-128th tuplet notes for engraving before wrap without crashing c
   }
 });
 
-test('preserves barlines with percent in quoted chords, drops {x}/{/xx} grace rests, strips undefined accidentals, and closes grace braces crossing bars', () => {
+test('preserves barlines with percent in quoted chords, drops {x}/{/xx} grace rests, strips undefined accidentals, and repairs split/unopened grace braces', () => {
   const source = [
     'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',
     'V:1 treble',
-    '"Cii%65" C2 D2 | ({=e} d\' d\'/4){x}b/4{x}g/4{x}e/4 (g/f/- f/4e/d/4) | TG4{FG | F2 c2{Bc) |(B} f3 |',
+    '"Cii%65" C2 D2 | ({=e} d\' d\'/4){x}b/4{x}g/4{x}e/4 (g/f/- f/4e/d/4) | TG4{FG | F2 c2{Bc) |(B} f4 |',
     'V:1 treble',
-    'C{/xx}D{/xxxx}undefinedE F |]',
+    'C{/xx}D{/xxxx}undefinedE F | "_dim."ab} c4 |',
     'V:2 bass',
-    'C,4 | C,4 | C,4 | C,4 | C,4 | C,4 |]',
+    'C,4 | C,4 | C,4 | C,4 | C,4 | C,4 | C,4 |]',
   ].join('\n');
   const container = document.createElement('div');
   document.body.appendChild(container);

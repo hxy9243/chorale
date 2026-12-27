@@ -463,8 +463,9 @@ function computeSub128thEngravingEdits(
     if (match && match.index !== undefined) {
       absStart = windowStart + match.index;
     } else {
-      const innerMatch = notation.slice(startChar, endChar).match(/^\((?:2:2:1|\d(?::\d*){0,2})/);
-      if (innerMatch) absStart = startChar;
+      const inner = notation.slice(startChar, endChar);
+      const innerMatch = inner.match(/^(?:[ \t()]+|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\})*(\((?:2:2:1|\d(?::\d*){0,2}))/);
+      if (innerMatch) absStart = startChar + innerMatch[0].length - innerMatch[1].length;
     }
     if (absStart === undefined) return null;
     const headMatch = notation.slice(absStart, endChar).match(/^\((?:2:2:1|\d(?::\d*){0,2})/);

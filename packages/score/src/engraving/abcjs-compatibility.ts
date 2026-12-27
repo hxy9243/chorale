@@ -37,8 +37,18 @@ function repairUnclosedGraceBraces(line: string): string {
         openBrace = null;
         lastContentEnd = null;
       } else {
-        // Stray unmatched closing brace (e.g. from a grace group split across a barline).
-        edits.push({ start: index, end: index + 1, text: ' ' });
+        // Stray unmatched closing brace (e.g. from a grace group missing its
+        // opening '{' or split across a barline/linebreak like '|$F}', '"_dim."ab}',
+        // or '|(B}'). Re-open '{' immediately before the preceding bare grace notes
+        // when present so they stay grace notes instead of adding phantom beats.
+        const before = line.slice(0, index);
+        const graceNotes = before.match(/((?:[_^=]*[A-Ga-g][,']*(?:\d*\/+\d*|\d+)?)+)$/);
+        if (graceNotes) {
+          const insertAt = index - graceNotes[1].length;
+          edits.push({ start: insertAt, end: insertAt, text: '{' });
+        } else {
+          edits.push({ start: index, end: index + 1, text: ' ' });
+        }
       }
     } else if (token === '|' && openBrace !== null) {
       // Find the end of the grace pitches inside openBrace..index (before any trailing ')'/decorations/spaces).
