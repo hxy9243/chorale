@@ -573,3 +573,26 @@ test('partial-tie chord with grace note preserves untied chord tone duration', (
   assert.ok(Math.abs((cNote.start + cNote.duration) - 0.25) < 1e-6);
   assert.ok(Math.abs((eNote.start + eNote.duration) - 0.5) < 1e-6);
 });
+
+test('trailing grace on tied note, grace before rest, and inline clef octave reset all realize cleanly', () => {
+  // Trailing grace on tied note: c2- c2{de} | e4 |]
+  const [tiedTune] = parseCompatibleAbc('X:1\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\nc2- c2{de} | e4 |]');
+  const tiedNotes = tiedTune.setUpAudio({ chordsOff: true }).tracks[0].filter((e) => e.cmd === 'note');
+  const tiedGraces = tiedNotes.filter((n) => n.style === 'grace');
+  assert.deepEqual(tiedGraces.map((n) => n.pitch), [74, 76]);
+  assert.ok(Math.abs((tiedGraces.at(-1).start + tiedGraces.at(-1).duration) - 1.0) < 1e-6);
+
+  // Grace note before a rest (both at start and after a note).
+  const [restTune] = parseCompatibleAbc('X:1\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\n{/d}z2 c2 | c2 {/e}z2 |]');
+  const restNotes = restTune.setUpAudio({ chordsOff: true }).tracks[0].filter((e) => e.cmd === 'note');
+  const restGraces = restNotes.filter((n) => n.style === 'grace');
+  assert.deepEqual(restGraces.map((n) => n.pitch), [74, 76]);
+  assert.ok(Math.abs(restGraces[0].start - 0) < 1e-6);
+  assert.ok(Math.abs(restGraces[1].start - 1.5) < 1e-6);
+
+  // Inline [K:treble] resets [K:treble-8] transposition for subsequent grace notes.
+  const [clefTune] = parseCompatibleAbc('X:1\nM:4/4\nL:1/4\nQ:1/4=120\nK:C treble-8\n{/d}c2 [K:C treble] {/d}c2 |]');
+  const clefNotes = clefTune.setUpAudio({ chordsOff: true }).tracks[0].filter((e) => e.cmd === 'note');
+  const clefGraces = clefNotes.filter((n) => n.style === 'grace');
+  assert.deepEqual(clefGraces.map((n) => n.pitch), [62, 74]);
+});

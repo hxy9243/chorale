@@ -279,7 +279,6 @@ export function configureAudioPlayback(
     audioTunes = parseCompatibleAbc(prepareAbcForAudio(originalAbc));
     restoreSourcePrograms(audioTunes, originalAbc);
     resolveSelfContainedTuplets(audioTunes);
-    audioTunes.forEach(installOrnamentPlayback);
 
     if (audioTuneCache.size >= MAX_AUDIO_CACHE_SIZE) {
       const firstKey = audioTuneCache.keys().next().value;

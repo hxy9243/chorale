@@ -84,6 +84,8 @@ interface OrnamentPlan {
   kind: 'main' | 'trailing-grace' | 'rest-grace';
   startChar: number;
   endChar: number;
+  /** True when a rest-grace occurs before any pitched note (onset = 0). */
+  atVoiceStart?: boolean;
   /** Keyed by written main note pitch (for chords, matched against track event pitches). */
   writtenPitches: number[];
   writtenDuration: number;
@@ -196,7 +198,10 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
     let barAcc = new Map<number, number>();
     let transpose = 0;
     let clefOctaveActive = false;
-    let lastMainAnchor: { startChar: number; endChar: number; writtenPitches: number[]; writtenDuration: number } | null = null;
+    type NoteAnchor = { startChar: number; endChar: number; writtenPitches: number[]; writtenDuration: number };
+    let lastMainAnchor: NoteAnchor | null = null;
+    const activeTies = new Map<number, NoteAnchor>();
+    let seenAnyNote = false;
 
     for (const chunk of chunks) {
       if (chunk.key && chunk.clef?.type !== 'perc') {
@@ -228,9 +233,20 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
             lastMainAnchor = null;
           }
         } else if (elem.el_type === 'clef') {
-          if (elem.transpose) transpose = elem.transpose;
-          if (elem.type?.includes('-8')) transpose = -12;
-          else if (elem.type?.includes('+8')) transpose = 12;
+          if (elem.transpose) {
+            transpose = elem.transpose;
+            clefOctaveActive = false;
+          }
+          if (elem.type?.includes('-8')) {
+            transpose = -12;
+            clefOctaveActive = true;
+          } else if (elem.type?.includes('+8')) {
+            transpose = 12;
+            clefOctaveActive = true;
+          } else if (clefOctaveActive) {
+            transpose = 0;
+            clefOctaveActive = false;
+          }
         } else if (elem.el_type === 'midi' && elem.cmd === 'transpose' && typeof elem.params?.[0] === 'number') {
           transpose = elem.params[0];
         } else if (elem.el_type === 'note') {
@@ -266,7 +282,7 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
           }
 
           if (elem.rest) {
-            if (hasGraces && typeof elem.startChar === 'number' && typeof elem.endChar === 'number') {
+            if (hasGraces && (lastMainAnchor || !seenAnyNote)) {
               const graces: ResolvedGrace[] = rawGraces.map((g) => {
                 const resolved = computePitch(g.pitch, g.accidental, keyAcc, barAcc, transpose, false);
                 return {
@@ -278,8 +294,9 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
               });
               plans.push({
                 kind: 'rest-grace',
-                startChar: elem.startChar,
-                endChar: elem.endChar,
+                startChar: lastMainAnchor?.startChar ?? -1,
+                endChar: lastMainAnchor?.endChar ?? -1,
+                atVoiceStart: !lastMainAnchor && !seenAnyNote,
                 writtenPitches: [],
                 writtenDuration: elem.duration ?? 0.25,
                 graces,
@@ -289,6 +306,7 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
                 instrumentOffset: 0,
               });
             }
+            seenAnyNote = true;
             lastMainAnchor = null;
             continue;
           }
@@ -317,8 +335,21 @@ function collectVoicePlans(tune: ParsedTune): OrnamentPlan[][] {
 
           const writtenPitches = mainResolved.map((p) => p.midi);
           const writtenDuration = elem.duration ?? 0.25;
+          seenAnyNote = true;
           if (typeof elem.startChar === 'number' && typeof elem.endChar === 'number') {
-            lastMainAnchor = { startChar: elem.startChar, endChar: elem.endChar, writtenPitches, writtenDuration };
+            const ownAnchor: NoteAnchor = { startChar: elem.startChar, endChar: elem.endChar, writtenPitches, writtenDuration };
+            let resolvedTieAnchor: NoteAnchor | null = null;
+            for (const p of elem.pitches) {
+              const existing = p.endTie ? activeTies.get(p.pitch) ?? null : null;
+              if (existing && !resolvedTieAnchor) resolvedTieAnchor = existing;
+              if (p.startTie) {
+                if (!existing) activeTies.set(p.pitch, ownAnchor);
+              } else if (p.endTie) {
+                activeTies.delete(p.pitch);
+              }
+            }
+            // abcjs keeps the first tied note's startChar/endChar after merging ties.
+            lastMainAnchor = resolvedTieAnchor ?? ownAnchor;
           }
 
           if (hasGraces || ornament) {
@@ -365,8 +396,7 @@ function allocateGraceDurations(
   let targetTotal: number;
   if (isAcciaccatura) {
     const perGraceSec = 0.035;
-    const capSec = graces.length === 1 ? 0.08 : graces.length * 0.05;
-    const targetWhole = Math.min(graces.length * perGraceSec, capSec) / scale;
+    const targetWhole = (graces.length * perGraceSec) / scale;
     const fractionCap = graces.length === 1 ? availableDuration * 0.25 : availableDuration * 0.4;
     targetTotal = Math.min(targetWhole, fractionCap);
   } else {
@@ -492,15 +522,39 @@ function applyPlansToSequence(
     const track = tracks[v] as SequenceNote[];
     const mainByRange = new Map<string, OrnamentPlan>();
     const trailingByRange = new Map<string, OrnamentPlan>();
-    const restGraces: OrnamentPlan[] = [];
+    const restGraceByAnchor = new Map<string, OrnamentPlan>();
+    const startRestGraces: OrnamentPlan[] = [];
     for (const plan of plans) {
       const key = `${plan.startChar}:${plan.endChar}`;
       if (plan.kind === 'main') mainByRange.set(key, plan);
       else if (plan.kind === 'trailing-grace') trailingByRange.set(key, plan);
-      else restGraces.push(plan);
+      else if (plan.atVoiceStart) startRestGraces.push(plan);
+      else restGraceByAnchor.set(key, plan);
     }
 
     const nextTrack: SequenceNote[] = [];
+    // Insert any grace note before a leading rest at time 0.
+    for (const plan of startRestGraces) {
+      const graceDurs = allocateGraceDurations(plan.graces, plan.writtenDuration, secondsPerWhole);
+      const firstNote = track.find((e) => e.cmd === 'note');
+      const template: SequenceNote = firstNote ?? { cmd: 'note', pitch: 60, volume: 80, start: 0, duration: 0.0625, gap: 0 };
+      const graceVol = Math.round((template.volume ?? 85) * 0.78);
+      let cursor = 0;
+      for (let g = 0; g < plan.graces.length; g++) {
+        if (graceDurs[g] <= 1e-6) continue;
+        nextTrack.push(makeNoteEvent(
+          template,
+          plan.graces[g].pitch,
+          cursor,
+          graceDurs[g],
+          'grace',
+          graceVol,
+          plan.graces[g].cents,
+        ));
+        cursor += graceDurs[g];
+      }
+    }
+
     // Group simultaneous chord notes sharing the same startChar/endChar/start.
     for (let i = 0; i < track.length; i++) {
       const event = track[i];
@@ -511,7 +565,8 @@ function applyPlansToSequence(
       const key = `${event.startChar}:${event.endChar}`;
       const mainPlan = mainByRange.get(key);
       const trailingPlan = trailingByRange.get(key);
-      if (!mainPlan && !trailingPlan) {
+      const restPlan = restGraceByAnchor.get(key);
+      if (!mainPlan && !trailingPlan && !restPlan) {
         nextTrack.push(event);
         continue;
       }
@@ -618,11 +673,29 @@ function applyPlansToSequence(
       }
 
       if (trailingEvents.length) nextTrack.push(...trailingEvents);
+
+      // 3. Grace notes before an immediately following rest (placed at the rest onset).
+      if (restPlan?.graces.length) {
+        const restOnset = onset + fullDuration;
+        const graceDurs = allocateGraceDurations(restPlan.graces, restPlan.writtenDuration, secondsPerWhole);
+        const graceVol = Math.round((event.volume ?? 85) * 0.78);
+        let cursor = restOnset;
+        for (let g = 0; g < restPlan.graces.length; g++) {
+          if (graceDurs[g] <= 1e-6) continue;
+          nextTrack.push(makeNoteEvent(
+            event,
+            restPlan.graces[g].pitch,
+            cursor,
+            graceDurs[g],
+            'grace',
+            graceVol,
+            restPlan.graces[g].cents,
+          ));
+          cursor += graceDurs[g];
+        }
+      }
     }
 
-    // Rest grace notes: place right after the preceding note (or at 0 if at start of track).
-    // If a rest grace sits before a barline with no following note, we skip if we can't locate the onset safely.
-    void restGraces;
     tracks[v] = nextTrack;
   }
 }
