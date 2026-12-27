@@ -622,19 +622,33 @@ test('hoists inline key/tempo fields past prefixes, normalizes grace closing slu
   }
 });
 
-test('clamps sub-128th tuplet notes for engraving without crashing createBeam', () => {
+test('clamps sub-128th tuplet notes for engraving before wrap without crashing createBeam', () => {
   const source = [
     'X:1', 'M:3/4', 'L:1/4', 'Q:1/4=100', 'K:F',
-    '(7:16:7(A/64=B/64^c/64d/64e/64f/64g/64) a2 |]',
+    'A- A/4(7:16:7(A/64=B/64^c/64d/64e/64f/64g/64) | a- a/4!<(!(7:16:7(a/64=b/64^c\'/64d\'/64e\'/64f\'/64g\'/64)!<)! |]',
   ].join('\n');
   const container = document.createElement('div');
   document.body.appendChild(container);
+  const svgProto = window.SVGElement.prototype;
+  const hadGetBBox = 'getBBox' in svgProto;
+  const prevGetBBox = svgProto.getBBox;
+  svgProto.getBBox = () => ({ x: 0, y: 0, width: 10, height: 10 });
   try {
-    const [tune] = renderEngravedScore(container, source, { add_classes: true });
+    const [tune] = renderEngravedScore(
+      container,
+      source,
+      { add_classes: true, oneSvgPerLine: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS },
+      { preserveInlineTempo: true },
+    );
     assert.ok(tune);
     const seq = tune.setUpAudio({ chordsOff: true });
-    assert.ok(seq.tracks[0].filter((e) => e.cmd === 'note').length === 8);
+    const notes = seq.tracks[0].filter((e) => e.cmd === 'note');
+    const bad = notes.filter((e) => !Number.isFinite(e.duration) || e.duration <= 0);
+    assert.equal(bad.length, 0);
+    assert.equal(notes.length, 16);
   } finally {
+    if (hadGetBBox) svgProto.getBBox = prevGetBBox;
+    else delete svgProto.getBBox;
     container.remove();
   }
 });

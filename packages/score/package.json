@@ -1,6 +1,6 @@
 {
   "name": "@chorale/score",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Shared score editing, playback, engraving, and export for Chorale.",
   "license": "MIT",
   "type": "module",

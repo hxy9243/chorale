@@ -328,6 +328,257 @@ export function renderPlaybackScore(
   }
 }
 
+const MIN_ENGRAVING_DURATION = 1 / 128;
+const SUB128TH_NOTE_TOKEN = /"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(?<head>\[[^\]\n]+\]|[_^=]*[A-Ga-gzx][,']*)(?<num>\d*)(?<slashes>\/+)?(?<den>\d*)/g;
+const TUPLET_MARKER_BEFORE = /\((?:2:2:1|\d(?::\d*){0,2})[ \t]*(?:[ \t()]+|"(?:\\.|[^"\\])*"|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\})*$/;
+
+interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+function gcdPositive(a: number, b: number): number {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+function mayContainSub128thNote(notation: string): boolean {
+  let minUnit = 1 / 8;
+  for (const m of notation.matchAll(/(?:^[ \t]*|\[)L:[ \t]*(\d+)[ \t]*\/[ \t]*(\d+)/gm)) {
+    const unit = Number(m[1]) / Number(m[2]);
+    if (unit > 0 && unit < minUnit) minUnit = unit;
+  }
+  if (minUnit < MIN_ENGRAVING_DURATION - 1e-9) return true;
+  for (const m of notation.matchAll(/(\/+)?(\d+)?/g)) {
+    if (!m[1]) continue;
+    const den = m[2] ? Number(m[2]) : 2 ** m[1].length;
+    if (den > 0 && minUnit / den < MIN_ENGRAVING_DURATION - 1e-9) return true;
+  }
+  return false;
+}
+
+function scaleDurationSuffix(numStr: string, slashes: string | undefined, denStr: string, factor: number): string {
+  const num = numStr ? Number(numStr) : 1;
+  const den = slashes ? (denStr ? Number(denStr) : 2 ** slashes.length) : 1;
+  if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den) || num <= 0 || den <= 0) {
+    return `${numStr}${slashes ?? ''}${denStr}`;
+  }
+  const scaledNum = num * factor;
+  const g = gcdPositive(scaledNum, den);
+  const n = scaledNum / g;
+  const d = den / g;
+  if (d === 1) return n === 1 ? '' : String(n);
+  if (n === 1) return d === 2 ? '/' : `/${d}`;
+  return `${n}/${d}`;
+}
+
+function scaleNoteDurationsInFragment(fragment: string, factor: number): string {
+  return fragment.replace(SUB128TH_NOTE_TOKEN, (token, ...args) => {
+    const groups = args.at(-1) as { head?: string; num?: string; slashes?: string; den?: string } | undefined;
+    if (!groups?.head) return token;
+    if (groups.head.startsWith('[')) {
+      const inner = groups.head.slice(1, -1);
+      // If the chord has an outer duration (e.g. [CE]/64), scale only the outer suffix.
+      if (groups.num || groups.slashes) {
+        return `${groups.head}${scaleDurationSuffix(groups.num ?? '', groups.slashes, groups.den ?? '', factor)}`;
+      }
+      // Otherwise scale individual tones inside the chord (e.g. [C/64E/64]) if they carry slashes,
+      // or append the factor to the closing bracket when no inner duration is present.
+      const scaledInner = inner.replace(/([_^=]*[A-Ga-g][,']*)(\d*)(\/+)?(\d*)/g, (_m, p: string, n: string, s: string | undefined, d: string) => (
+        p + scaleDurationSuffix(n, s, d, factor)
+      ));
+      return `[${scaledInner}]`;
+    }
+    return `${groups.head}${scaleDurationSuffix(groups.num ?? '', groups.slashes, groups.den ?? '', factor)}`;
+  });
+}
+
+function applyTextEditsWithOffsets<T>(
+  source: string,
+  edits: TextEdit[],
+  syntheticRests: Set<number>,
+  tuplets: Map<number, T>,
+): { text: string; syntheticRests: Set<number>; tuplets: Map<number, T> } {
+  if (edits.length === 0) {
+    return { text: source, syntheticRests, tuplets };
+  }
+  const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end);
+  const nonOverlapping: TextEdit[] = [];
+  let cursor = 0;
+  for (const edit of sorted) {
+    if (edit.start < cursor || edit.end < edit.start) continue;
+    nonOverlapping.push(edit);
+    cursor = edit.end;
+  }
+  let text = '';
+  let last = 0;
+  for (const edit of nonOverlapping) {
+    text += source.slice(last, edit.start) + edit.text;
+    last = edit.end;
+  }
+  text += source.slice(last);
+
+  const remap = (offset: number): number => {
+    let delta = 0;
+    for (const edit of nonOverlapping) {
+      if (edit.end <= offset) {
+        delta += edit.text.length - (edit.end - edit.start);
+      } else if (edit.start <= offset) {
+        return edit.start + delta;
+      } else {
+        break;
+      }
+    }
+    return offset + delta;
+  };
+
+  const nextRests = new Set<number>();
+  for (const offset of syntheticRests) nextRests.add(remap(offset));
+  const nextTuplets = new Map<number, T>();
+  for (const [offset, value] of tuplets) nextTuplets.set(remap(offset), value);
+  return { text, syntheticRests: nextRests, tuplets: nextTuplets };
+}
+
+function computeSub128thEngravingEdits(
+  notation: string,
+  tunes: abcjs.TuneObject[],
+  tuplets: ReadonlyMap<number, { written: number; played: number; count: number }>,
+): { edits: TextEdit[]; tupletOverrides: Map<number, { written: number; played: number; count: number } | null>; nonTupletClamped: boolean } {
+  const edits: TextEdit[] = [];
+  const tupletOverrides = new Map<number, { written: number; played: number; count: number } | null>();
+  let nonTupletClamped = false;
+
+  const findTupletHeader = (startChar: number, endChar: number): { start: number; end: number; offset?: number; written: number; played: number; count: number } | null => {
+    const windowStart = Math.max(0, startChar - 256);
+    const prefix = notation.slice(windowStart, startChar);
+    const match = prefix.match(TUPLET_MARKER_BEFORE);
+    let absStart: number | undefined;
+    if (match && match.index !== undefined) {
+      absStart = windowStart + match.index;
+    } else {
+      const innerMatch = notation.slice(startChar, endChar).match(/^\((?:2:2:1|\d(?::\d*){0,2})/);
+      if (innerMatch) absStart = startChar;
+    }
+    if (absStart === undefined) return null;
+    const headMatch = notation.slice(absStart, endChar).match(/^\((?:2:2:1|\d(?::\d*){0,2})/);
+    if (!headMatch) return null;
+    const headText = headMatch[0];
+    const extended = tuplets.get(absStart);
+    if (extended) {
+      const paddedLen = notation.slice(absStart, endChar).match(/^\(2:2:1 */)?.[0].length ?? headText.length;
+      return { start: absStart, end: absStart + paddedLen, offset: absStart, ...extended };
+    }
+    const parts = headText.slice(1).split(':');
+    const written = Number(parts[0]);
+    if (!Number.isSafeInteger(written) || written < 2) return null;
+    const played = parts[1] ? Number(parts[1]) : 0;
+    const count = parts[2] ? Number(parts[2]) : written;
+    if (!Number.isSafeInteger(count) || count < 1) return null;
+    return { start: absStart, end: absStart + headText.length, written, played, count };
+  };
+
+  for (const tune of tunes) {
+    for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+      for (const staff of line.staff ?? []) {
+        for (const voice of staff?.voices ?? []) {
+          type VoiceEvent = NonNullable<typeof voice>[number];
+          let group: {
+            startEvent: VoiceEvent;
+            events: VoiceEvent[];
+            remaining: number;
+            maxFactor: number;
+          } | null = null;
+
+          const flushGroup = () => {
+            if (!group) return;
+            if (group.maxFactor > 1) {
+              const factor = group.maxFactor;
+              const startChar = group.startEvent.startChar;
+              const endChar = group.startEvent.endChar;
+              const header = (startChar !== undefined && endChar !== undefined) ? findTupletHeader(startChar, endChar) : null;
+              if (header) {
+                const playedBase = header.played || Math.round((group.startEvent.tripletMultiplier ?? 1) * header.written);
+                let newWritten = header.written;
+                let newPlayed = playedBase;
+                if (playedBase > 0 && playedBase % factor === 0) {
+                  newPlayed = playedBase / factor;
+                } else {
+                  newWritten = header.written * factor;
+                }
+                if (newWritten >= 2 && newWritten <= 9 && newPlayed >= 1 && newPlayed <= 9 && header.count <= 9) {
+                  edits.push({ start: header.start, end: header.end, text: `(${newWritten}:${newPlayed}:${header.count}` });
+                  if (header.offset !== undefined) tupletOverrides.set(header.offset, null);
+                } else if (header.offset !== undefined) {
+                  tupletOverrides.set(header.offset, { written: newWritten, played: newPlayed, count: header.count });
+                } else {
+                  edits.push({ start: header.start, end: header.end, text: '(2:2:1' });
+                  tupletOverrides.set(header.start, { written: newWritten, played: newPlayed, count: header.count });
+                }
+                for (const ev of group.events) {
+                  if (ev.startChar !== undefined && ev.endChar !== undefined) {
+                    const editStart = Math.max(ev.startChar, header.end);
+                    const frag = notation.slice(editStart, ev.endChar);
+                    const scaled = scaleNoteDurationsInFragment(frag, factor);
+                    if (scaled !== frag) edits.push({ start: editStart, end: ev.endChar, text: scaled });
+                  }
+                }
+              } else {
+                nonTupletClamped = true;
+                for (const ev of group.events) {
+                  if (ev.startChar !== undefined && ev.endChar !== undefined && ev.duration && ev.duration < MIN_ENGRAVING_DURATION - 1e-9) {
+                    const frag = notation.slice(ev.startChar, ev.endChar);
+                    const scaled = scaleNoteDurationsInFragment(frag, factor);
+                    if (scaled !== frag) edits.push({ start: ev.startChar, end: ev.endChar, text: scaled });
+                  }
+                }
+              }
+            }
+            group = null;
+          };
+
+          for (const event of voice ?? []) {
+            if (event.el_type !== 'note' || event.rest?.type === 'spacer') continue;
+            if (event.startTriplet && event.tripletMultiplier !== undefined) {
+              flushGroup();
+              group = {
+                startEvent: event,
+                events: [],
+                remaining: event.tripletR ?? event.startTriplet,
+                maxFactor: 1,
+              };
+            }
+            let factor = 1;
+            if (event.duration && event.duration > 0 && event.duration < MIN_ENGRAVING_DURATION - 1e-9) {
+              while (event.duration * factor < MIN_ENGRAVING_DURATION - 1e-9 && factor < 64) factor *= 2;
+            }
+            if (group) {
+              group.events.push(event);
+              if (factor > group.maxFactor) group.maxFactor = factor;
+              group.remaining--;
+              if (group.remaining <= 0) flushGroup();
+            } else if (factor > 1 && event.startChar !== undefined && event.endChar !== undefined) {
+              nonTupletClamped = true;
+              const frag = notation.slice(event.startChar, event.endChar);
+              const scaled = scaleNoteDurationsInFragment(frag, factor);
+              if (scaled !== frag) edits.push({ start: event.startChar, end: event.endChar, text: scaled });
+            }
+          }
+          flushGroup();
+        }
+      }
+    }
+  }
+
+  return { edits, tupletOverrides, nonTupletClamped };
+}
+
 /**
  * abcjs has no notehead/flag glyph below 1/128th note (duration < 1/128 whole)
  * and crashes inside createBeam (`reading 'parent'`). Promote sub-128th notes
@@ -335,7 +586,6 @@ export function renderPlaybackScore(
  * inversely so measure and timing totals stay identical.
  */
 function clampSub128thEngravingDurations(tune: abcjs.TuneObject): void {
-  const minDur = 1 / 128;
   for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
     for (const staff of line.staff ?? []) {
       for (const voice of staff?.voices ?? []) {
@@ -349,9 +599,9 @@ function clampSub128thEngravingDurations(tune: abcjs.TuneObject): void {
             remaining = event.tripletR ?? event.startTriplet;
             scaled = false;
           }
-          if (event.duration && event.duration > 0 && event.duration < minDur) {
+          if (event.duration && event.duration > 0 && event.duration < MIN_ENGRAVING_DURATION) {
             let factor = 1;
-            while (event.duration * factor < minDur - 1e-9 && factor < 16) factor *= 2;
+            while (event.duration * factor < MIN_ENGRAVING_DURATION - 1e-9 && factor < 64) factor *= 2;
             event.duration *= factor;
             if (tupletStart && !scaled && tupletStart.tripletMultiplier !== undefined) {
               tupletStart.tripletMultiplier /= factor;
@@ -374,60 +624,87 @@ export function renderEngravedScore(
   options?: abcjs.AbcVisualParams,
   preparation?: EngravingPreparationOptions,
 ): abcjs.TuneObject[] {
-  const { prepared, syntheticRests } = prepareAbc(source, { ...preparation, engraving: true });
-  // Provide anchors before abcjs measures candidate line wraps, which happens
-  // before its afterParsing hook. Work in abcjs's LF-normalized coordinates.
+  const { prepared, syntheticRests: initialSyntheticRests } = prepareAbc(source, { ...preparation, engraving: true });
+  // Provide anchors and clamp sub-128th durations before abcjs measures
+  // candidate line wraps, which happens before its afterParsing hook.
+  // Work in abcjs's LF-normalized coordinates.
   const { notation, tuplets } = prepareCompatibleAbc(prepared);
-  const glyphs = notation.split('');
-  if (notation.includes('x') && /\(\d/.test(notation)) {
-    const tunes = abcjs.parseOnly(notation);
-    for (const tune of tunes) {
+  const needsRestPass = notation.includes('x') && /\(\d/.test(notation);
+  const needsDurationPass = mayContainSub128thNote(notation);
+  const edits: TextEdit[] = [];
+  let workingTuplets = new Map(tuplets);
+  let workingRests = new Set(initialSyntheticRests);
+  let nonTupletClamped = false;
+
+  if (needsRestPass || needsDurationPass) {
+    const preParsed = abcjs.parseOnly(notation);
+    for (const tune of preParsed) {
       restoreExtendedTuplets(tune, tuplets, notation);
-      const active = new Set<string>();
-      for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
-        for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
-          for (const [voiceIndex, voice] of (staff?.voices ?? []).entries()) {
-            const key = `${staffIndex}:${voiceIndex}`;
-            for (const event of voice ?? []) {
-              if (event.startTriplet) active.add(key);
-              if (active.has(key) && event.rest?.type === 'invisible' && event.startChar !== undefined && event.endChar !== undefined) {
-                const fragment = notation.slice(event.startChar, event.endChar);
-                const tokens = fragment.matchAll(/"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(x)/g);
-                for (const match of tokens) {
-                  if (!match[1]) continue;
-                  const offset = event.startChar + match.index;
-                  glyphs[offset] = 'z';
-                  syntheticRests.add(offset);
-                  break;
+    }
+    if (needsRestPass) {
+      for (const tune of preParsed) {
+        const active = new Set<string>();
+        for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+          for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
+            for (const [voiceIndex, voice] of (staff?.voices ?? []).entries()) {
+              const key = `${staffIndex}:${voiceIndex}`;
+              for (const event of voice ?? []) {
+                if (event.startTriplet) active.add(key);
+                if (active.has(key) && event.rest?.type === 'invisible' && event.startChar !== undefined && event.endChar !== undefined) {
+                  const fragment = notation.slice(event.startChar, event.endChar);
+                  const tokens = fragment.matchAll(/"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(x)/g);
+                  for (const match of tokens) {
+                    if (!match[1]) continue;
+                    const offset = event.startChar + match.index;
+                    edits.push({ start: offset, end: offset + 1, text: 'z' });
+                    workingRests.add(offset);
+                    break;
+                  }
                 }
+                if (event.endTriplet) active.delete(key);
               }
-              if (event.endTriplet) active.delete(key);
             }
           }
         }
       }
     }
+    if (needsDurationPass) {
+      const sub = computeSub128thEngravingEdits(notation, preParsed, tuplets);
+      edits.push(...sub.edits);
+      nonTupletClamped = sub.nonTupletClamped;
+      for (const [offset, override] of sub.tupletOverrides) {
+        if (override === null) workingTuplets.delete(offset);
+        else workingTuplets.set(offset, override);
+      }
+    }
   }
+
+  const applied = applyTextEditsWithOffsets(notation, edits, workingRests, workingTuplets);
+  const renderSource = applied.text;
+  const renderRests = applied.syntheticRests;
+  const renderTuplets = applied.tuplets;
+
   const renderOptions: abcjs.AbcVisualParams = {
     ...options,
     afterParsing(tune, tuneNumber, abcString) {
-      restoreExtendedTuplets(tune, tuplets, notation);
+      restoreExtendedTuplets(tune, renderTuplets, renderSource);
       normalizeTrailingGraceSpacers(tune);
-      normalizeWholeRestDurations(tune, notation);
+      normalizeWholeRestDurations(tune, renderSource);
       clampSub128thEngravingDurations(tune);
       options?.afterParsing?.(tune, tuneNumber, abcString);
       return tune;
     },
   };
-  const renderSource = glyphs.join('');
   const tunes = abcjs.renderAbc(target, renderSource, renderOptions);
-  hideRestGlyphs(tunes, syntheticRests);
+  hideRestGlyphs(tunes, renderRests);
   tunes.forEach(alignBarlines);
   if (preparation?.preserveInlineTempo) {
     // Keep inline [Q:...] marks visible in SVG while keeping synthesis and
     // cursor timing synchronized on the header tempo across all voices.
     configureAudioPlayback(source, tunes);
     tunes.forEach(disableInlineTempoTiming);
+  } else if (nonTupletClamped) {
+    configureAudioPlayback(source, tunes);
   } else {
     tunes.forEach(installOrnamentPlayback);
   }
