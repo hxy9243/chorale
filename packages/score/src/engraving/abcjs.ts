@@ -741,64 +741,73 @@ export function renderEngravedScore(
   const notation = stripCrossBarGlissandos(compatNotation);
   const needsRestPass = /[xz]/.test(notation) && /\(\d/.test(notation);
   const needsDurationPass = mayContainSub128thNote(notation);
-  const edits: TextEdit[] = [];
+  let workNotation = notation;
   let workingTuplets = new Map(tuplets);
   let workingRests = new Set(initialSyntheticRests);
   let nonTupletClamped = false;
 
-  if (needsRestPass || needsDurationPass) {
-    const preParsed = abcjs.parseOnly(notation);
+  if (needsRestPass) {
+    const restEdits: TextEdit[] = [];
+    const preParsed = abcjs.parseOnly(workNotation);
     for (const tune of preParsed) {
-      restoreExtendedTuplets(tune, tuplets, notation);
-    }
-    if (needsRestPass) {
-      for (const tune of preParsed) {
-        const active = new Set<string>();
-        for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
-          for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
-            for (const [voiceIndex, voice] of (staff?.voices ?? []).entries()) {
-              const key = `${staffIndex}:${voiceIndex}`;
-              for (const event of voice ?? []) {
-                if (event.startTriplet) active.add(key);
-                if (active.has(key) && event.rest?.type === 'invisible' && !(event.duration && event.duration > 1 + 1e-6) && event.startChar !== undefined && event.endChar !== undefined) {
-                  const fragment = notation.slice(event.startChar, event.endChar);
-                  const tokens = fragment.matchAll(/"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(x)/g);
-                  for (const match of tokens) {
-                    if (!match[1]) continue;
-                    const offset = event.startChar + match.index;
-                    edits.push({ start: offset, end: offset + 1, text: 'z' });
-                    workingRests.add(offset);
-                    break;
-                  }
+      restoreExtendedTuplets(tune, workingTuplets, workNotation);
+      const active = new Set<string>();
+      for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+        for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
+          for (const [voiceIndex, voice] of (staff?.voices ?? []).entries()) {
+            const key = `${staffIndex}:${voiceIndex}`;
+            for (const event of voice ?? []) {
+              if (event.startTriplet) active.add(key);
+              if (active.has(key) && event.rest?.type === 'invisible' && !(event.duration && event.duration > 1 + 1e-6) && event.startChar !== undefined && event.endChar !== undefined) {
+                const fragment = workNotation.slice(event.startChar, event.endChar);
+                const tokens = fragment.matchAll(/"(?:\\.|[^"\\])*"?|%[^\n]*|![^!\n]*!|\+[^+\n]*\+|\[[A-Za-z]:[^\]\n]*\]|\{[^}\n]*\}|(x)/g);
+                for (const match of tokens) {
+                  if (!match[1]) continue;
+                  const offset = event.startChar + match.index;
+                  restEdits.push({ start: offset, end: offset + 1, text: 'z' });
+                  workingRests.add(offset);
+                  break;
                 }
-                if (event.endTriplet) active.delete(key);
               }
+              if (event.endTriplet) active.delete(key);
             }
           }
         }
       }
-      const oversized = splitOversizedTupletRests(notation, preParsed, tuplets, workingRests);
-      edits.push(...oversized.edits);
-      for (const [offset, override] of oversized.tupletOverrides) {
-        if (override === null) workingTuplets.delete(offset);
-        else workingTuplets.set(offset, override);
-      }
     }
-    if (needsDurationPass) {
-      const sub = computeSub128thEngravingEdits(notation, preParsed, tuplets);
-      edits.push(...sub.edits);
-      nonTupletClamped = sub.nonTupletClamped;
-      for (const [offset, override] of sub.tupletOverrides) {
-        if (override === null) workingTuplets.delete(offset);
-        else workingTuplets.set(offset, override);
-      }
+    const oversized = splitOversizedTupletRests(workNotation, preParsed, workingTuplets, workingRests);
+    restEdits.push(...oversized.edits);
+    for (const [offset, override] of oversized.tupletOverrides) {
+      if (override === null) workingTuplets.delete(offset);
+      else workingTuplets.set(offset, override);
     }
+    const restApplied = applyTextEditsWithOffsets(workNotation, restEdits, workingRests, workingTuplets);
+    workNotation = restApplied.text;
+    workingRests = restApplied.syntheticRests;
+    workingTuplets = restApplied.tuplets;
   }
 
-  const applied = applyTextEditsWithOffsets(notation, edits, workingRests, workingTuplets);
-  const renderSource = applied.text;
-  const renderRests = applied.syntheticRests;
-  const renderTuplets = applied.tuplets;
+  // Run sub-128th scaling after rest edits so 'x' -> 'z' and '/64' -> '/32' never overlap.
+  if (needsDurationPass) {
+    const preParsed = abcjs.parseOnly(workNotation);
+    for (const tune of preParsed) {
+      restoreExtendedTuplets(tune, workingTuplets, workNotation);
+    }
+    const sub = computeSub128thEngravingEdits(workNotation, preParsed, workingTuplets);
+    nonTupletClamped = sub.nonTupletClamped;
+    for (const [offset, override] of sub.tupletOverrides) {
+      if (override === null) workingTuplets.delete(offset);
+      else workingTuplets.set(offset, override);
+    }
+    const subApplied = applyTextEditsWithOffsets(workNotation, sub.edits, workingRests, workingTuplets);
+    workNotation = subApplied.text;
+    workingRests = subApplied.syntheticRests;
+    workingTuplets = subApplied.tuplets;
+  }
+
+  const renderSource = workNotation;
+  const renderRests = workingRests;
+  const renderTuplets = workingTuplets;
 
   const renderOptions: abcjs.AbcVisualParams = {
     ...options,
@@ -811,7 +820,21 @@ export function renderEngravedScore(
       return tune;
     },
   };
-  const tunes = abcjs.renderAbc(target, renderSource, renderOptions);
+  let tunes: abcjs.TuneObject[];
+  try {
+    tunes = abcjs.renderAbc(target, renderSource, renderOptions);
+  } catch (error) {
+    // abcjs's wrap layout can leave an undefined voice slot in createABCVoice on
+    // certain multi-voice lyric scores. Retry once without wrap so valid scores
+    // still engrave cleanly instead of failing.
+    if (options?.wrap && error instanceof TypeError && /reading 'length'/.test(error.message)) {
+      target.replaceChildren?.();
+      const { wrap: _wrap, ...noWrapOptions } = renderOptions;
+      tunes = abcjs.renderAbc(target, renderSource, noWrapOptions);
+    } else {
+      throw error;
+    }
+  }
   hideRestGlyphs(tunes, renderRests);
   tunes.forEach(alignBarlines);
   if (preparation?.preserveInlineTempo) {

@@ -684,6 +684,24 @@ test('collapses rest-only chords, hoists shortcut decorations before inline fiel
   }
 });
 
+test('MusicXML closes unclosed part-group tags before part-list ends', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <part-group type="start" number="1"><group-symbol>brace</group-symbol></part-group>
+    <score-part id="P1"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  const result = parseMusicXmlForImport(xml, { cache: false });
+  assert.match(result.abc, /C4/);
+});
+
 test('preserves barlines with percent in quoted chords, drops {x}/{/xx} grace rests, strips undefined accidentals, and repairs split/unopened grace braces', () => {
   const source = [
     'X:1', 'M:4/4', 'L:1/4', 'Q:1/4=100', '%%score { 1 | 2 }', 'K:C',
