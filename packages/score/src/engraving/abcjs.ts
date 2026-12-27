@@ -1,5 +1,5 @@
 import abcjs from 'abcjs';
-import { normalizeTrailingGraceSpacers, parseCompatibleAbc, prepareCompatibleAbc, restoreExtendedTuplets, type ParsedTuneLines } from './abcjs-compatibility.js';
+import { normalizeTrailingGraceSpacers, normalizeWholeRestDurations, parseCompatibleAbc, prepareCompatibleAbc, restoreExtendedTuplets, type ParsedTuneLines } from './abcjs-compatibility.js';
 import { restoreSourcePrograms } from './programs.js';
 import { alignBarlines } from './staff-alignment.js';
 
@@ -293,6 +293,7 @@ export function renderEngravedScore(
     afterParsing(tune, tuneNumber, abcString) {
       restoreExtendedTuplets(tune, tuplets, notation);
       normalizeTrailingGraceSpacers(tune);
+      normalizeWholeRestDurations(tune);
       options?.afterParsing?.(tune, tuneNumber, abcString);
       return tune;
     },

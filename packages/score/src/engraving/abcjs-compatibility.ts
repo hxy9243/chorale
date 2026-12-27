@@ -7,6 +7,11 @@ export const TRAILING_GRACE_DURATION = 1e-4;
 
 interface ExtendedTuplet { written: number; played: number; count: number }
 
+interface ParsedMeter {
+  type?: string;
+  value?: { num?: string; den?: string }[];
+}
+
 interface ParsedEvent {
   el_type?: string;
   startChar?: number;
@@ -19,10 +24,12 @@ interface ParsedEvent {
   endTriplet?: boolean;
   tripletMultiplier?: number;
   tripletR?: number;
+  type?: string;
+  value?: { num?: string; den?: string }[];
 }
 
 export interface ParsedTuneLines {
-  lines?: { staff?: { voices?: ParsedEvent[][] }[] }[];
+  lines?: { staff?: { meter?: ParsedMeter; voices?: ParsedEvent[][] }[] }[];
 }
 
 /** Normalize converter output without changing the length of any source range. */
@@ -144,12 +151,59 @@ export function normalizeTrailingGraceSpacers(tune: abcjs.TuneObject): void {
   }
 }
 
+function meterWholeNoteDuration(meter: ParsedMeter | undefined): number | undefined {
+  if (!meter) return undefined;
+  if (meter.type === 'common_time' || meter.type === 'cut_time') return 1;
+  if (meter.type === 'specified' && meter.value?.length) {
+    const { num, den } = meter.value[0];
+    const beats = String(num ?? '').split('+').reduce((sum, part) => sum + Number(part), 0);
+    const beatType = Number(den);
+    if (beats > 0 && beatType > 0) return beats / beatType;
+  }
+  return undefined;
+}
+
+/**
+ * After an inline meter change (e.g. `M:2/4` -> `[M:4/4]`), abcjs assigns
+ * full-measure rests (`rest.type === 'whole'`, emitted from `z4`) the initial
+ * header meter's duration instead of the active inline meter's duration.
+ */
+export function normalizeWholeRestDurations(tune: abcjs.TuneObject): void {
+  const activeMeterByStaff = new Map<number, number>();
+  for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+    for (const [staffIndex, staff] of (line.staff ?? []).entries()) {
+      const staffMeter = meterWholeNoteDuration(staff?.meter);
+      if (staffMeter !== undefined) activeMeterByStaff.set(staffIndex, staffMeter);
+      for (const voice of staff?.voices ?? []) {
+        let meterDuration = activeMeterByStaff.get(staffIndex);
+        for (const event of voice ?? []) {
+          if (event.el_type === 'meter') {
+            const next = meterWholeNoteDuration(event);
+            if (next !== undefined) {
+              meterDuration = next;
+              activeMeterByStaff.set(staffIndex, next);
+            }
+          } else if (
+            event.el_type === 'note'
+            && event.rest?.type === 'whole'
+            && meterDuration !== undefined
+            && event.duration !== meterDuration
+          ) {
+            event.duration = meterDuration;
+          }
+        }
+      }
+    }
+  }
+}
+
 export function parseCompatibleAbc(abc: string, parseOnly = abcjs.parseOnly): abcjs.TuneObject[] {
   const { notation, tuplets } = prepareCompatibleAbc(abc);
   const tunes = parseOnly(notation);
   tunes.forEach((tune) => {
     restoreExtendedTuplets(tune, tuplets, notation);
     normalizeTrailingGraceSpacers(tune);
+    normalizeWholeRestDurations(tune);
   });
   return tunes;
 }

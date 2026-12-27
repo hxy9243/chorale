@@ -227,6 +227,25 @@ test('engraving and timing keep staves aligned with trailing grace notes before 
   }
 });
 
+test('engraving and timing use active inline meter duration for whole-measure rests', () => {
+  const source = [
+    'X:1', 'M:2/4', 'L:1/4', '%%score 1 2', 'K:A',
+    'V:1', 'z2 ||[M:4/4] z2 d z | z4 |',
+    'V:2', 'z2 ||[M:4/4] B4 | A4 |',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [parsed] = parseCompatibleAbc(source);
+    const wholeRest = parsed.lines[0].staff[0].voices[0].find((event) => event.rest?.type === 'whole');
+    assert.equal(wholeRest.duration, 1);
+    const [engraved] = renderEngravedScore(container, source, { add_classes: true, staffwidth: 690 });
+    assert.deepEqual(findStaffBarlineMismatches(engraved), []);
+  } finally {
+    container.remove();
+  }
+});
+
 test('waterfall lays out a piano key and selects the visible note window', () => {
   const note = { id: '0:0', midiPitch: 60, voice: 0, onsetSeconds: 1, durationSeconds: 2 };
   assert.ok(pianoKeys([note]).some((key) => key.midiPitch === 60));
