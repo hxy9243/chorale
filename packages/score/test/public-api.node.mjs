@@ -621,3 +621,20 @@ test('hoists inline key/tempo fields past prefixes, normalizes grace closing slu
     container.remove();
   }
 });
+
+test('clamps sub-128th tuplet notes for engraving without crashing createBeam', () => {
+  const source = [
+    'X:1', 'M:3/4', 'L:1/4', 'Q:1/4=100', 'K:F',
+    '(7:16:7(A/64=B/64^c/64d/64e/64f/64g/64) a2 |]',
+  ].join('\n');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  try {
+    const [tune] = renderEngravedScore(container, source, { add_classes: true });
+    assert.ok(tune);
+    const seq = tune.setUpAudio({ chordsOff: true });
+    assert.ok(seq.tracks[0].filter((e) => e.cmd === 'note').length === 8);
+  } finally {
+    container.remove();
+  }
+});

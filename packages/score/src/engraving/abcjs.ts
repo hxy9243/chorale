@@ -328,6 +328,46 @@ export function renderPlaybackScore(
   }
 }
 
+/**
+ * abcjs has no notehead/flag glyph below 1/128th note (duration < 1/128 whole)
+ * and crashes inside createBeam (`reading 'parent'`). Promote sub-128th notes
+ * up to 1/128 for engraving only while scaling any enclosing tuplet multiplier
+ * inversely so measure and timing totals stay identical.
+ */
+function clampSub128thEngravingDurations(tune: abcjs.TuneObject): void {
+  const minDur = 1 / 128;
+  for (const line of (tune as unknown as ParsedTuneLines).lines ?? []) {
+    for (const staff of line.staff ?? []) {
+      for (const voice of staff?.voices ?? []) {
+        let tupletStart: { startTriplet?: number; tripletMultiplier?: number; tripletR?: number } | null = null;
+        let remaining = 0;
+        let scaled = false;
+        for (const event of voice ?? []) {
+          if (event.el_type !== 'note' || event.rest?.type === 'spacer') continue;
+          if (event.startTriplet && event.tripletMultiplier !== undefined) {
+            tupletStart = event;
+            remaining = event.tripletR ?? event.startTriplet;
+            scaled = false;
+          }
+          if (event.duration && event.duration > 0 && event.duration < minDur) {
+            let factor = 1;
+            while (event.duration * factor < minDur - 1e-9 && factor < 16) factor *= 2;
+            event.duration *= factor;
+            if (tupletStart && !scaled && tupletStart.tripletMultiplier !== undefined) {
+              tupletStart.tripletMultiplier /= factor;
+              scaled = true;
+            }
+          }
+          if (remaining > 0) {
+            remaining--;
+            if (remaining === 0) tupletStart = null;
+          }
+        }
+      }
+    }
+  }
+}
+
 export function renderEngravedScore(
   target: HTMLElement,
   source: string,
@@ -374,6 +414,7 @@ export function renderEngravedScore(
       restoreExtendedTuplets(tune, tuplets, notation);
       normalizeTrailingGraceSpacers(tune);
       normalizeWholeRestDurations(tune, notation);
+      clampSub128thEngravingDurations(tune);
       options?.afterParsing?.(tune, tuneNumber, abcString);
       return tune;
     },
