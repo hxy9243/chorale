@@ -406,6 +406,7 @@ export interface InitAbcjsSynthOptions {
   visualObj: abcjs.TuneObject;
   audioContext?: AudioContext | null;
   soundFontVolumeMultiplier?: number;
+  chordsOff?: boolean;
   pan?: number[];
   soundFontUrl?: string;
 }
@@ -423,6 +424,7 @@ export async function initAbcjsSynth(
 
   const baseOptions: Record<string, unknown> = {
     soundFontVolumeMultiplier,
+    chordsOff: options.chordsOff ?? true,
   };
   if (options.pan) {
     baseOptions.pan = options.pan;
