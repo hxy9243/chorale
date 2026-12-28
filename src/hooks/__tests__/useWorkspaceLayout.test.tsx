@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clampEditorPanelHeight,
   EDITOR_HEIGHT_KEY,
+  EDITOR_HEIGHT_VERSION_KEY,
   EDITOR_VISIBLE_KEY,
   FILE_RAIL_ACTIVE_PANEL_KEY,
   FILE_RAIL_WIDTH_KEY,
@@ -18,6 +19,7 @@ const disconnect = vi.fn();
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem(EDITOR_VISIBLE_KEY, 'true');
+  localStorage.setItem(EDITOR_HEIGHT_VERSION_KEY, '2');
   shellHeight = 608;
   shell = document.createElement('div');
   shell.style.paddingTop = '8px';
@@ -46,6 +48,25 @@ function setup(initialProps = { vertical: true, sheetVisible: true, zoom: 100 })
 }
 
 describe('vertical workspace sizing', () => {
+  it('defaults to a 50% taller stacked editor when there is room', () => {
+    shellHeight = 1000;
+    const { result } = setup();
+    expect(result.current.editorHeight).toBe(480);
+  });
+
+  it('increases a legacy saved height once and retains later resizes across reloads', () => {
+    shellHeight = 1000;
+    localStorage.removeItem(EDITOR_HEIGHT_VERSION_KEY);
+    localStorage.setItem(EDITOR_HEIGHT_KEY, '320');
+    const first = setup();
+    expect(first.result.current.editorHeight).toBe(480);
+    expect(localStorage.getItem(EDITOR_HEIGHT_VERSION_KEY)).toBe('2');
+    act(() => first.result.current.setEditorHeight(410));
+    first.unmount();
+    const second = setup();
+    expect(second.result.current.editorHeight).toBe(410);
+  });
+
   it('reserves Sheet and divider space and keeps minimum panes scrollable in short windows', () => {
     expect(clampEditorPanelHeight(1000, 600)).toBe(386);
     expect(clampEditorPanelHeight(100, 600)).toBe(180);

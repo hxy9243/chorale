@@ -11,6 +11,7 @@ import {
 export const EDITOR_VISIBLE_KEY = 'chorale.workspace.editorVisible';
 export const EDITOR_WIDTH_KEY = 'chorale.workspace.editorWidth';
 export const EDITOR_HEIGHT_KEY = 'chorale.workspace.editorHeight';
+export const EDITOR_HEIGHT_VERSION_KEY = 'chorale.workspace.editorHeightVersion';
 export const FILE_RAIL_WIDTH_KEY = 'chorale.workspace.fileRailWidth';
 export const FILE_RAIL_COLLAPSED_KEY = 'chorale.workspace.fileRailCollapsed';
 export const FILE_RAIL_ACTIVE_PANEL_KEY = 'chorale.workspace.fileRailActivePanel';
@@ -21,7 +22,7 @@ export type RailPanelId = 'files' | 'analysis' | 'playback' | 'chat';
 const DEFAULT_RAIL_PANEL: RailPanelId = 'files';
 
 const DEFAULT_EDITOR_WIDTH = 420;
-export const DEFAULT_EDITOR_HEIGHT = 320;
+export const DEFAULT_EDITOR_HEIGHT = 480;
 export const MIN_EDITOR_HEIGHT = 180;
 export const MIN_SHEET_HEIGHT = 200;
 export const VERTICAL_DIVIDER_HEIGHT = 14;
@@ -84,9 +85,10 @@ export const useWorkspaceLayout = (interfaceZoom: { zoom: number }, panes?: Work
   const [editorWidth, setEditorWidth] = useState<number>(() => (
     readStoredNumber(EDITOR_WIDTH_KEY, DEFAULT_EDITOR_WIDTH, clampEditorPanelWidth)
   ));
-  const [editorHeight, setEditorHeight] = useState<number>(() => (
-    readStoredNumber(EDITOR_HEIGHT_KEY, DEFAULT_EDITOR_HEIGHT, clampEditorPanelHeight)
-  ));
+  const [editorHeight, setEditorHeight] = useState<number>(() => {
+    const scale = typeof window !== 'undefined' && window.localStorage.getItem(EDITOR_HEIGHT_VERSION_KEY) !== '2' ? 1.5 : 1;
+    return readStoredNumber(EDITOR_HEIGHT_KEY, DEFAULT_EDITOR_HEIGHT, (height) => clampEditorPanelHeight(height * scale));
+  });
   const [railWidth, setRailWidth] = useState<number>(() => (
     readStoredNumber(
       FILE_RAIL_WIDTH_KEY,
@@ -110,6 +112,7 @@ export const useWorkspaceLayout = (interfaceZoom: { zoom: number }, panes?: Work
 
   useEffect(() => {
     window.localStorage.setItem(EDITOR_HEIGHT_KEY, String(editorHeight));
+    window.localStorage.setItem(EDITOR_HEIGHT_VERSION_KEY, '2');
   }, [editorHeight]);
 
   useEffect(() => {
