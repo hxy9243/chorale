@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { AbcEditor } from '../AbcEditor';
+import { ABC_EDITING_HELP_HIDDEN_KEY } from '../AbcEditingHelp';
 import * as autoScroll from '../../utils/autoScroll';
 
 describe('AbcEditor Component', () => {
@@ -26,6 +27,87 @@ K:C
       activeAnchor={anchor} onNavigateMeasure={vi.fn()}
       onSelectAnchor={(next) => { setAnchor(next); onSelect(next); }} onPreviewMeasure={onPreview} />;
   }
+
+  const tabTo = (element: HTMLElement, shiftKey = false) => act(() => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey });
+    element.focus();
+  });
+
+  it('shows editing help only for Tab focus and follows forward/backward measure traversal', () => {
+    render(<AbcEditor abcCode={formattedAbc} onAbcChange={vi.fn()} />);
+    const upper = screen.getByRole('button', { name: 'Edit upper, measure 1' });
+    const lower = screen.getByRole('button', { name: 'Edit lower, measure 2' });
+    act(() => upper.focus());
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    tabTo(lower);
+    const help = screen.getByRole('dialog', { name: 'ABC editing help' });
+    expect(help.textContent).toContain('Editing measure 2');
+    expect(help.textContent).toContain('Ctrl/Cmd+Space');
+    expect(help.textContent).toContain('cancel editing');
+    expect(document.activeElement).toBe(lower);
+    expect(lower.getAttribute('aria-describedby')).toBe(help.id);
+    tabTo(upper, true);
+    expect(screen.getByRole('dialog', { name: 'ABC editing help' }).textContent).toContain('Editing measure 1');
+    expect(lower.getAttribute('aria-describedby')).toBeNull();
+    fireEvent.keyDown(upper, { key: 'F1' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: "Don't display next time" }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    expect(document.activeElement).toBe(upper);
+  });
+
+  it('dismisses help on pointer use, leaving source cells, switching view, and hiding the editor', () => {
+    const view = render(<AbcEditor abcCode={formattedAbc} onAbcChange={vi.fn()} />);
+    const upper = screen.getByRole('button', { name: 'Edit upper, measure 1' });
+    const lower = screen.getByRole('button', { name: 'Edit lower, measure 1' });
+    tabTo(upper);
+    fireEvent.pointerDown(lower);
+    act(() => lower.focus());
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    tabTo(upper);
+    tabTo(screen.getByRole('tab', { name: 'Raw Source' }), true);
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    tabTo(lower);
+    fireEvent.click(screen.getByRole('tab', { name: 'Raw Source' }));
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Measure Source' }));
+    tabTo(screen.getByRole('button', { name: 'Edit upper, measure 1' }));
+    view.rerender(<AbcEditor abcCode={formattedAbc} onAbcChange={vi.fn()} visible={false} />);
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+  });
+
+  it('keeps an uncommitted draft while accessing help by keyboard', () => {
+    const onAbcChange = vi.fn();
+    render(<AbcEditor abcCode={formattedAbc} onAbcChange={onAbcChange} />);
+    const upper = screen.getByRole('button', { name: 'Edit upper, measure 1' });
+    tabTo(upper);
+    fireEvent.keyDown(upper, { key: ' ' });
+    const input = screen.getByRole('textbox', { name: /^Edit/ }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'E F G A |' } });
+    fireEvent.keyDown(input, { key: 'F1' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: "Don't display next time" }));
+    expect(onAbcChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('E F G A |');
+    expect(onAbcChange).not.toHaveBeenCalled();
+  });
+
+  it('can dismiss help for now or remember the opt-out across remounts', () => {
+    const view = render(<AbcEditor abcCode={formattedAbc} onAbcChange={vi.fn()} />);
+    tabTo(screen.getByRole('button', { name: 'Edit upper, measure 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    tabTo(screen.getByRole('button', { name: 'Edit lower, measure 1' }));
+    fireEvent.click(screen.getByRole('button', { name: "Don't display next time" }));
+    expect(localStorage.getItem(ABC_EDITING_HELP_HIDDEN_KEY)).toBe('true');
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    view.unmount();
+    render(<AbcEditor abcCode={formattedAbc} onAbcChange={vi.fn()} />);
+    tabTo(screen.getByRole('button', { name: 'Edit upper, measure 1' }));
+    expect(screen.queryByRole('dialog', { name: 'ABC editing help' })).toBeNull();
+    localStorage.removeItem(ABC_EDITING_HELP_HIDDEN_KEY);
+  });
 
   it('shares onset columns across voices, including subdivisions and sustained notes', () => {
     const source = formattedAbc.replace('C D E F |', '!fermata!C/ D/ E F G |');

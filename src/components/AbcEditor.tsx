@@ -29,6 +29,8 @@ import {
   type MeasureMutationResult,
 } from "../music/scoreDrafting";
 import { MeasureDraftingToolbar } from "./MeasureDraftingToolbar";
+import { AbcEditingHelp } from "./AbcEditingHelp";
+import { MEASURE_SHORTCUTS } from "../music/abcEditorShortcuts";
 
 interface AbcEditorProps {
   abcCode: string;
@@ -127,15 +129,6 @@ const noteToken = (defaultLength: readonly [number, number], duration: readonly 
     : fraction === 1 ? String(whole) : whole === 1 ? `/${fraction}` : `${whole}/${fraction}`;
   return `C${suffix}`;
 };
-
-const MEASURE_SHORTCUTS = [
-  "Ctrl/Cmd+Space: suggestions",
-  "↑/↓: voice",
-  "Shift+←/→: measure",
-  "Ctrl/Cmd+Shift+←/→: select measures",
-  "Enter: preview/stop",
-  "Space: edit",
-].join("\n");
 
 const TOOLBELT_HEIGHT_KEY = "chorale.workspace.toolbeltHeight";
 const DEFAULT_TOOLBELT_HEIGHT = 328;
@@ -1049,6 +1042,7 @@ export const AbcEditor: React.FC<AbcEditorProps> = ({
                   updateCompletions(event.currentTarget, cell.id);
                 }}
                 onBlur={(event) => {
+                  if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.abc-editing-help')) return;
                   if (!event.currentTarget.contains(event.relatedTarget)) {
                     setCompletion(null);
                     commitDraft();
@@ -1097,12 +1091,14 @@ export const AbcEditor: React.FC<AbcEditorProps> = ({
       className={`abc-editor-card glass-panel ${visible ? "" : "is-collapsed"}`}
       aria-label="ABC editor pane"
       onBlur={(event) => {
+        if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.abc-editing-help')) return;
         if (!event.currentTarget.contains(event.relatedTarget)) {
           setFocusedMeasure(null);
           onFocusMeasure?.(null);
         }
       }}
     >
+      {visible && view === "measures" && <AbcEditingHelp key={documentId} editorRef={editorCardRef} />}
       {completion && draft?.cellId === completion.cellId && createPortal(
         <div className="abc-completion-popup" style={{
           left: completion.left,

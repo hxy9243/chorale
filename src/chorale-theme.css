@@ -10961,6 +10961,31 @@ body.is-resizing-col .editor-divider::before {
   outline-offset: -2px;
 }
 
+.abc-editing-help {
+  position: fixed;
+  z-index: 990;
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-panel);
+  background: var(--color-paper-raised);
+  color: var(--color-ink);
+  font: 400 12px / 1.5 var(--font-ui);
+}
+
+.abc-editing-help > strong { font-size: 13px; }
+.abc-editing-help dl { margin: 10px 0 14px; }
+.abc-editing-help dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.abc-editing-help dt, .abc-editing-help dd { margin: 0; }
+.abc-editing-help dd { color: var(--color-muted); text-align: right; }
+.abc-editing-help kbd { font: 500 11px / 1.5 var(--font-meta); }
+.abc-editing-help footer { display: flex; justify-content: space-between; gap: 12px; }
+.abc-editing-help button { padding: 4px 6px; border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.abc-editing-help button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
 .abcjs-measure-hit-area.is-editor-focused {
   stroke: var(--color-focus);
   stroke-width: 2px;
