@@ -28,6 +28,18 @@ describe('Analysis navigation and settings', () => {
     expect(updatePreferences).toHaveBeenCalledWith({ lenses: ['chords'], autoRefresh: true });
     fireEvent.click(screen.getByRole('button', { name: 'Set up' })); expect(onSettings).toHaveBeenCalledOnce();
   });
+  it('explains browser and older desktop limitations without offering unusable setup', () => {
+    const onSettings = vi.fn();
+    const analysis = { available: false } as ScoreAnalysisState;
+    const { rerender } = render(<AnalysisPanel analysis={analysis} ai={{ ...ai, desktopAvailable: false }}
+      hasScore onSettings={onSettings} />);
+    expect(screen.getByRole('status').textContent).toContain('Open the Chorale desktop app');
+    expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    rerender(<AnalysisPanel analysis={analysis} ai={ai} hasScore onSettings={onSettings} />);
+    expect(screen.getByRole('status').textContent).toContain('Update the Chorale desktop app');
+  });
+
   it('moves history to its own rail action and renames the Tools panel', () => {
     const onHistory = vi.fn(); render(<FileRail documents={[]} activeFileId="" onSelectDocument={vi.fn()} onFileLoaded={vi.fn()}
       onOpenHistory={onHistory} analysisPanel={<p>Analysis controls</p>} />);

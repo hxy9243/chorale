@@ -1,3 +1,4 @@
+import { saveTextFile } from './utils/fileSave';
 import { AnalysisPanel } from './components/AnalysisPanel';
 import { PlaybackPanel } from './components/PlaybackPanel';
 import { useScoreAnalysis } from './analysis/useScoreAnalysis';
@@ -90,6 +91,8 @@ export const App: React.FC = () => {
     activeAnchor,
     setActiveAnchor,
     saveStatus,
+    saveError,
+    retrySave,
     loading,
     error,
     editingHistory,
@@ -591,7 +594,13 @@ export const App: React.FC = () => {
             waterfallVisible={waterfallVisible}
             onToggleWaterfall={() => setWaterfallVisible((visible) => !visible)}
             activeFileName={scoreTitle}
-            saveStatus={activeDocument ? saveStatus : undefined}
+            saveStatus={activeDocument || saveStatus === 'error' ? saveStatus : undefined}
+            saveError={saveError}
+            onRetrySave={retrySave}
+            onSaveDraft={() => saveTextFile({
+              suggestedName: 'chorale-workspace-draft.json',
+              contents: JSON.stringify({ documents }, null, 2),
+            }, 'application/json')}
             canRenderScore={activeDocument ? canRenderScore : undefined}
             hasPlayback={activeDocument ? (buildResult?.hasPlayback || false) : undefined}
             canUndo={activeDocument ? canUndo : false}

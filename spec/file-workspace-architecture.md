@@ -219,7 +219,7 @@ The same canonical `Annotation` type crosses document, context, IPC validation, 
 - Provider and tool errors are summarized without exposing credentials or full score payloads.
 - Request and tool events are correlated by `requestId` and `toolCallId`.
 - Abort, file switch, chat close, reload, or window destruction causes late events to be ignored.
-- Failed autosave retains in-memory data and surfaces the existing save error.
+- Loading or refreshing a clean workspace does not trigger a write. Local changes are saved in order. A failed save retains the in-memory workspace and exposes the error, a retry, and a downloadable workspace draft in the header.
 
 ## 7. Deferred architecture
 

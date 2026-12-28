@@ -67,7 +67,7 @@ describe('storageAdapter', () => {
 
   it('keeps concurrent-save conflicts visible without a local write', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 409 }));
-    await expect(storageAdapter.saveDocuments([sampleDoc])).rejects.toThrow('Refresh scores before saving');
+    await expect(storageAdapter.saveDocuments([sampleDoc])).rejects.toThrow('Another client changed the workspace');
     expect(localStorage.length).toBe(0);
   });
 

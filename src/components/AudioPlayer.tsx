@@ -187,7 +187,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(0.8);
   const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<{ message: string; retry?: 'initialize' | 'play' } | null>(null);
   const [playbackProgress, setPlaybackProgress] = useState(0);
   const [totalDurationMs, setTotalDurationMs] = useState(0);
   const [currentMeasure, setCurrentMeasure] = useState<number | null>(null);
@@ -355,7 +355,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       try {
         const synthApi = (abcjs as any).synth;
         if (!synthApi || (synthApi.isSupported && !synthApi.isSupported())) {
-          setAudioError('WebAudio is not supported in this browser environment.');
+          setAudioError({ message: 'WebAudio is not supported in this browser environment.' });
           setLoadedTransport(null);
           return;
         }
@@ -481,7 +481,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       } catch (err: any) {
         if (cancelled) return;
         console.error('Error initializing audio synth:', err);
-        setAudioError('Could not initialize audio synthesizer.');
+        setAudioError({ message: 'Could not initialize audio synthesizer.', retry: 'initialize' });
         setLoadedTransport(null);
         waterfallRef.current = null;
         callbacksRef.current.onWaterfallPlaybackChange?.(null);
@@ -633,7 +633,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       controller.pause?.();
       controller.isStarted = false;
       updatePlaybackPosition({ playing: false });
-      setAudioError('Could not start audio playback.');
+      setAudioError({ message: 'Could not start audio playback.', retry: 'play' });
       waterfallRef.current = null;
       callbacksRef.current.onWaterfallPlaybackChange?.(null);
       console.error('Error starting audio:', error);
@@ -688,7 +688,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         label: formatAnchorLabel({ startMeasure: measurePreviewRequest.measure, endMeasure }) ?? undefined,
       });
     } catch {
-      setAudioError('Could not play this selection: playback timing is unavailable.');
+      setAudioError({ message: 'Could not play this selection: playback timing is unavailable.' });
     }
   }, [measurePreviewRequest, sourceKey, isReady, isChangingSpeed, currentTune, previewTiming, getExactPosition, seekTo, handlePlayToggle, handleStop]);
 
@@ -780,7 +780,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       setCurrentMeasure(null);
       setIsStarting(false);
       updatePlaybackPosition({ playing: false });
-      setAudioError(reason === 'voices' ? 'Could not update voice sounds. Playback is paused at 1×; try again.' : 'Could not change playback speed. Playback is paused at 1×; try again.');
+      setAudioError({ message: reason === 'voices' ? 'Could not update voice sounds. Playback is paused at 1×; try again.' : 'Could not change playback speed. Playback is paused at 1×; try again.' });
       waterfallRef.current = null;
       callbacksRef.current.onWaterfallPlaybackChange?.(null);
       setSynthGeneration((generation) => generation + 1);
@@ -798,13 +798,13 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     await handleSpeedChange(playbackSpeedRef.current, 'voices');
   };
 
-  const handleSeekTrackClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (!synthControllerRef.current || !isReady) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
+  // Keep the native slider's endpoints exact while offering roughly 100 ms steps.
+  const seekSteps = Math.max(1, Math.ceil(totalDurationMs / 100));
+  const handleSeekTrackChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!synthControllerRef.current || !isReady || totalDurationMs <= 0) return;
     measurePreviewRef.current = null;
     setLoopLabel(null);
-    seekTo(Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)));
+    seekTo(event.currentTarget.valueAsNumber / seekSteps);
   };
 
   const formatTime = (ms: number) => {
@@ -835,16 +835,23 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           <Music2 className="w-4 h-4 inline mr-2 text-emerald-400" />
           Piano Audio Synthesizer
         </h3>
-        {audioError ? (
-          <span className="status-pill error">{audioError}</span>
-        ) : !tunes ? (
-          <span className="status-pill loading">No Score Loaded</span>
-        ) : !isReady ? (
-          <span className="status-pill loading">Buffering Audio...</span>
-        ) : (
-          <span className="status-pill ready">Synth Ready</span>
-        )}
+        {!currentTune && <span className="status-pill loading">No Score Loaded</span>}
+        {isReady && <span className="status-pill ready">Synth Ready</span>}
       </div>
+      {currentTune && (audioError ? (
+        <div className="playback-feedback error">
+          <span role="alert">{audioError.message}</span>
+          {audioError.retry && <button type="button" onClick={() => {
+            if (audioError.retry === 'play') void handlePlayToggle();
+            else {
+              setAudioError(null);
+              setSynthGeneration((generation) => generation + 1);
+            }
+          }}>Retry audio</button>}
+        </div>
+      ) : !isReady ? (
+        <p className="playback-feedback" role="status">Buffering Audio...</p>
+      ) : null)}
 
       <div ref={audioContainerRef} className="abcjs-synth-container hidden-synth" />
 
@@ -893,15 +900,17 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               <span>/ {totalDurationMs > 0 ? formatTime(totalDurationMs) : '--:--'}</span>
             </div>
           </div>
-          <button
-            type="button"
+          <input
+            type="range"
             className="playback-progress-track"
-            onClick={handleSeekTrackClick}
+            min={0}
+            max={seekSteps}
+            value={Math.round(playbackProgress * seekSteps)}
+            onChange={handleSeekTrackChange}
             aria-label="Seek playback"
-            disabled={!isReady}
-          >
-            <span style={{ width: `${playbackProgress * 100}%` }} />
-          </button>
+            aria-valuetext={`${formatTime(currentMs)} of ${formatTime(totalDurationMs)}`}
+            disabled={!isReady || totalDurationMs <= 0}
+          />
         </div>
 
         <div className="playback-status-stack">
@@ -954,6 +963,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               setVolume(Number(e.target.value));
               if (isMuted) setIsMuted(false);
             }}
+            aria-label="Volume"
+            aria-valuetext={`${Math.round(effectiveVolume * 100)}%`}
             className="audio-slider"
           />
           <span className="slider-value">{Math.round((isMuted ? 0 : volume) * 100)}%</span>

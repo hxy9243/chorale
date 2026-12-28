@@ -22,7 +22,7 @@ const sharedServiceBase = (): string => {
 
 const sharedWorkspace = async <T>(path: string, options?: RequestInit): Promise<T> => {
   const response = await fetch(`${sharedServiceBase()}${path}`, options);
-  if (response.status === 409) throw new SharedWorkspaceConflictError('The shared workspace changed in another client. Refresh scores before saving. Your changes have not been saved.');
+  if (response.status === 409) throw new SharedWorkspaceConflictError('Another client changed the workspace. Save a draft of your unsaved changes before reopening Chorale.');
   if (!response.ok) throw new Error('The shared Chorale service is unavailable.');
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('The shared Chorale service returned invalid content.');
@@ -41,7 +41,7 @@ export const storageAdapter = {
     itemBaselines.clear();
   },
 
-  async getDocuments(): Promise<FileDocument[]> {
+  async getDocuments(acceptBaseline: () => boolean = () => true): Promise<FileDocument[]> {
     try {
       const workspace = await sharedWorkspace<{ documents: unknown[] }>('/v1/workspace');
       if (!Array.isArray(workspace.documents)) throw new Error('Invalid workspace documents.');
@@ -49,7 +49,7 @@ export const storageAdapter = {
         const document = normalizeFileDocument(value);
         return document ? [{ ...document, versions: limitScoreVersions(document.versions) }] : [];
       });
-      sharedBaseRevisions = Object.fromEntries(documents.map(doc => [doc.id, doc.revision]));
+      if (acceptBaseline()) sharedBaseRevisions = Object.fromEntries(documents.map(doc => [doc.id, doc.revision]));
       return documents;
     } catch {
       throw new Error('The shared Chorale service could not load your scores. Your scores have not been replaced.');

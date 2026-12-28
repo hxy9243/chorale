@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { Header } from '../Header';
 
@@ -54,6 +54,18 @@ describe('Header Component', () => {
     render(<Header {...props} />);
     expect(screen.getByRole('status').textContent).toBe(label);
     expect(document.querySelectorAll('.header-status-pill')).toHaveLength(1);
+  });
+
+  it('exposes the save error with retry and draft actions', async () => {
+    const retry = vi.fn();
+    const draft = vi.fn().mockResolvedValue({ saved: true });
+    render(<Header saveStatus="error" saveError="The service is unavailable." onRetrySave={retry} onSaveDraft={draft} />);
+    fireEvent.click(screen.getByText('Recover changes'));
+    expect(screen.getByText('The service is unavailable.').closest('details')?.open).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
+    expect(retry).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Save workspace draft' }));
+    await waitFor(() => expect(screen.getByText('Workspace draft saved.')).toBeDefined());
   });
 
   it('groups all pane toggles on the right beside the status', () => {
