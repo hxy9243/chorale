@@ -5,6 +5,8 @@ export {
   renderEngravedScore,
   parseCompatibleAbc,
   findStaffBarlineMismatches,
+  expandVoiceRepeatBars,
+  validateScoreAlignment,
   scanScoreSystems,
   measureHighlightBounds,
   buildMeasureTimingEvents,

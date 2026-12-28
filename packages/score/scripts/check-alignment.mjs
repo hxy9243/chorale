@@ -1,18 +1,25 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { JSDOM } from 'jsdom';
-import { findStaffBarlineMismatches, renderEngravedScore } from '@chorale/score/engraving';
+import {
+  DEFAULT_SCORE_ENGRAVING_OPTIONS,
+  renderEngravedScore,
+  validateScoreAlignment,
+} from '@chorale/score/engraving';
 import { extractMusicXml, parseMusicXmlForImport } from '@chorale/score/musicxml';
-import { buildScoreTiming } from '@chorale/score/structure';
 
 const files = process.argv.slice(2);
-if (!files.length) throw new Error('Usage: npm run check:alignment -- <score.abc|score.musicxml|score.mxl> [...]');
+if (!files.length) throw new Error('Usage: npm run check:alignment -- [--strict] <score.abc|score.musicxml|score.mxl> [...]');
+
+const strict = files.includes('--strict');
+const inputs = files.filter((arg) => arg !== '--strict');
+if (!inputs.length) throw new Error('Usage: npm run check:alignment -- [--strict] <score.abc|score.musicxml|score.mxl> [...]');
 
 const dom = new JSDOM('');
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 try {
-  for (const file of files) {
+  for (const file of inputs) {
     const container = document.body.appendChild(document.createElement('div'));
     try {
       const bytes = await readFile(file);
@@ -23,17 +30,25 @@ try {
         const score = new window.DOMParser().parseFromString(xml, 'text/xml');
         const measureCounts = [...score.querySelectorAll('score-partwise > part')].map((part) => part.querySelectorAll(':scope > measure').length);
         sourceMeasures = measureCounts.length ? Math.max(...measureCounts) : score.querySelectorAll('score-timewise > measure').length;
-        abc = parseMusicXmlForImport(xml).abc;
+        abc = parseMusicXmlForImport(xml, { cache: false }).abc;
       }
-      const tunes = renderEngravedScore(container, abc, { add_classes: true, staffwidth: 690 });
+      const tunes = renderEngravedScore(
+        container,
+        abc,
+        { add_classes: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS },
+        { preserveInlineTempo: true },
+      );
       if (!tunes.length) throw new Error('No ABC tune to engrave.');
       for (const [index, tune] of tunes.entries()) {
-        const mismatches = findStaffBarlineMismatches(tune);
-        const parsedMeasures = buildScoreTiming(tune).measures.length;
-        const measureCountMismatch = sourceMeasures !== undefined && parsedMeasures !== sourceMeasures;
-        if (mismatches.length || measureCountMismatch) process.exitCode = 1;
-        console.log(JSON.stringify({ file, tune: index + 1, sourceMeasures, parsedMeasures, measureCountMismatch,
-          parserWarnings: tune.warnings?.length ?? 0, mismatches }));
+        const result = validateScoreAlignment(tune, { sourceMeasures });
+        if (!result.ok || (strict && result.summary.warnings > 0)) process.exitCode = 1;
+        console.log(JSON.stringify({
+          file,
+          tune: index + 1,
+          ok: result.ok,
+          ...result.summary,
+          issues: result.issues,
+        }));
       }
     } catch (error) {
       process.exitCode = 1;

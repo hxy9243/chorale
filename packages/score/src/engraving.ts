@@ -1,5 +1,14 @@
 export { DEFAULT_SCORE_ENGRAVING_OPTIONS, hideSyntheticTupletRests, prepareAbcForEngraving, renderEngravedScore, renderPlaybackScore } from './engraving/abcjs.js';
 export { findStaffBarlineMismatches } from './engraving/staff-alignment.js';
+export { expandVoiceRepeatBars, validateScoreAlignment } from './engraving/validation.js';
+export type {
+  ScoreIssue,
+  ScoreIssueCode,
+  ScoreIssueSeverity,
+  ScoreValidationOptions,
+  ScoreValidationResult,
+  ScoreValidationSummary,
+} from './engraving/validation.js';
 export { parseCompatibleAbc } from './engraving/abcjs-compatibility.js';
 export * from './engraving/annotations.js';
 export * from './engraving/systems.js';
