@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AIProviderState } from '../../agent/useAIProviders';
 import { AISettingsModal } from '../AISettingsModal';
+import { HALL_KEY, STUDIO_ACCENT_KEY, THEME_KEY } from '../../utils/appearance';
 
 const zoomProps = {
   interfaceZoom: 100,
@@ -35,6 +36,44 @@ const makeAIState = (overrides: Partial<AIProviderState> = {}): AIProviderState 
 });
 
 describe('AISettingsModal', () => {
+  it('exposes desktop theme and color choices and preserves them across tab changes and reopening', () => {
+    const props = { open: true, onClose: () => {}, ai: makeAIState(), ...zoomProps };
+    window.localStorage.setItem(THEME_KEY, 'recital');
+    window.localStorage.setItem(HALL_KEY, 'charcoal');
+    window.localStorage.setItem(STUDIO_ACCENT_KEY, 'linen');
+    try {
+      const view = render(<AISettingsModal {...props} />);
+      fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Walnut' }));
+      expect(document.documentElement.dataset.hall).toBe('walnut');
+      expect(window.localStorage.getItem(HALL_KEY)).toBe('walnut');
+      fireEvent.click(screen.getByRole('radio', { name: /Studio/ }));
+      expect(screen.queryByRole('group', { name: 'Hall color' })).toBeNull();
+      expect(screen.getByRole('group', { name: 'Accent color' })).toBeDefined();
+      for (const accent of ['Linen', 'Sage', 'Clay', 'Lavender']) {
+        fireEvent.click(screen.getByRole('radio', { name: accent }));
+        expect(document.documentElement.dataset.studioAccent).toBe(accent.toLowerCase());
+        expect(window.localStorage.getItem(STUDIO_ACCENT_KEY)).toBe(accent.toLowerCase());
+      }
+      fireEvent.click(screen.getByRole('tab', { name: 'API providers' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+      expect((screen.getByRole('radio', { name: 'Lavender' }) as HTMLInputElement).checked).toBe(true);
+      fireEvent.click(screen.getByRole('radio', { name: /Recital/ }));
+      expect((screen.getByRole('radio', { name: 'Walnut' }) as HTMLInputElement).checked).toBe(true);
+      view.unmount();
+      render(<AISettingsModal {...props} />);
+      fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+      expect((screen.getByRole('radio', { name: 'Walnut' }) as HTMLInputElement).checked).toBe(true);
+      fireEvent.click(screen.getByRole('radio', { name: /Studio/ }));
+      expect((screen.getByRole('radio', { name: 'Lavender' }) as HTMLInputElement).checked).toBe(true);
+    } finally {
+      for (const key of [THEME_KEY, HALL_KEY, STUDIO_ACCENT_KEY]) window.localStorage.removeItem(key);
+      delete document.documentElement.dataset.theme;
+      delete document.documentElement.dataset.hall;
+      delete document.documentElement.dataset.studioAccent;
+    }
+  });
+
   it('opens Integration directly and honors another menu request while settings is already open', () => {
     const props = { open: true, initialTab: 'integration' as const, onClose: () => {}, ai: makeAIState(), ...zoomProps };
     const { rerender } = render(<AISettingsModal {...props} settingsRequestId={1} />);

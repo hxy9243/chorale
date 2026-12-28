@@ -4,6 +4,8 @@ import type { AIConnectionPublic, AIProviderKind, SaveAIConnectionInput } from '
 import type { AIProviderState } from '../agent/useAIProviders';
 import { McpIntegrationSettings } from './McpIntegrationSettings';
 import { DefaultAnalysisModel } from './DefaultAnalysisModel';
+import { AppearanceSettings } from './AppearanceSettings';
+import { useAppearance } from '../hooks/useAppearance';
 
 type AISettingsModalProps = {
   open: boolean;
@@ -66,6 +68,7 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
   interfaceZoom,
   onInterfaceZoomChange,
 }) => {
+  const appearance = useAppearance();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -420,22 +423,11 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
             role="tabpanel"
             aria-labelledby="settings-tab-appearance"
           >
-            <h3>Interface scale</h3>
-            <p>Increase text and controls throughout Chorale. You can also use Ctrl/Cmd + scroll.</p>
-            <div className="ai-interface-scale-control">
-              <label htmlFor="interface-scale">Interface scale</label>
-              <output htmlFor="interface-scale">{interfaceZoom}%</output>
-              <input
-                id="interface-scale"
-                type="range"
-                min="80"
-                max="160"
-                step="10"
-                value={interfaceZoom}
-                onChange={(event) => onInterfaceZoomChange(Number(event.target.value))}
-              />
-              <button type="button" onClick={() => onInterfaceZoomChange(100)}>Reset to 100%</button>
-            </div>
+            <AppearanceSettings
+              appearance={appearance}
+              interfaceZoom={interfaceZoom}
+              onInterfaceZoomChange={onInterfaceZoomChange}
+            />
           </section>
         )}
 
