@@ -93,6 +93,7 @@ interface AudioPlayerProps {
   onPlaybackPositionChange?: (position: PlaybackPosition) => void;
   onPlaybackSourceRangesChange?: (ranges: PlaybackSourceRanges | null) => void;
   onWaterfallPlaybackChange?: (playback: WaterfallPlayback | null) => void;
+  chordsEnabled?: boolean;
 }
 
 export const AudioPlayer: React.FC<AudioPlayerProps> = ({
@@ -110,6 +111,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   onPlaybackPositionChange,
   onPlaybackSourceRangesChange,
   onWaterfallPlaybackChange,
+  chordsEnabled = false,
 }) => {
 
   useLayoutEffect(() => {
@@ -441,6 +443,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           visualObj: mixedTune(currentTune),
           soundFontVolumeMultiplier: soundFontBaseVolume,
           pan: [0],
+          chordsOff: !chordsEnabled,
         });
 
         if (cancelled) return;
@@ -454,7 +457,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         const visualTune = mixedTune(renderedTuneRef.current ?? currentTune);
         try {
           await synthControl.setTune(visualTune, false, {
-            chordsOff: false,
+            chordsOff: !chordsEnabled,
             sequenceCallback,
             soundFontUrl: 'https://paulrosen.github.io/midi-js-soundfonts/abcjs/',
             soundFontVolumeMultiplier: soundFontBaseVolume,
@@ -463,7 +466,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           if (cancelled) return;
           console.warn('SoundFont setTune failed, using built-in synth:', sfErr);
           await synthControl.setTune(visualTune, false, {
-            chordsOff: false,
+            chordsOff: !chordsEnabled,
             sequenceCallback,
             soundFontVolumeMultiplier: soundFontBaseVolume,
           });
@@ -508,7 +511,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         window.dispatchEvent(new CustomEvent('chorale-playback-state', { detail: { isPlaying: false } }));
       }
     };
-  }, [currentTune, transport, synthGeneration, soundFontBaseVolume, getAudioContext, getExactPosition, updatePlaybackPosition, mixedTune]);
+  }, [currentTune, transport, synthGeneration, soundFontBaseVolume, chordsEnabled, getAudioContext, getExactPosition, updatePlaybackPosition, mixedTune]);
 
   useEffect(() => {
     const controller = synthControllerRef.current;

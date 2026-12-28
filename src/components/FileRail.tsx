@@ -34,6 +34,7 @@ import {
   Search,
   ScanLine,
   Settings,
+  SlidersHorizontal,
   Trash2,
   ScanSearch,
   X,
@@ -44,7 +45,7 @@ import type { ScoreExportFormat } from '../hooks/useScoreExport';
 import { DeleteFileConfirmModal } from './DeleteFileConfirmModal';
 
 
-type RailPanel = 'files' | 'analysis' | 'chat';
+type RailPanel = 'files' | 'analysis' | 'playback' | 'chat';
 type DropPlacement = 'before' | 'after';
 
 const fileOrdersMatch = (first: string[], second: string[]) => (
@@ -108,6 +109,7 @@ interface FileRailProps {
   historyCount?: number;
   chatPanel?: React.ReactNode;
   analysisPanel?: React.ReactNode;
+  playbackPanel?: React.ReactNode;
 }
 
 interface FileItemTextProps {
@@ -434,6 +436,7 @@ export const FileRail: React.FC<FileRailProps> = ({
   historyCount = 0,
   chatPanel,
   analysisPanel,
+  playbackPanel,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [internalActivePanel, setInternalActivePanel] = useState<RailPanel>('files');
@@ -664,6 +667,21 @@ export const FileRail: React.FC<FileRailProps> = ({
             <ScanSearch size={18} aria-hidden="true" />
             <span className="file-rail-tab-label">Analysis</span>
           </button>
+          {playbackPanel && (
+            <button
+              type="button"
+              className={`file-rail-tab ${!collapsed && activePanel === 'playback' ? 'active' : ''}`}
+              role="tab"
+              aria-selected={!collapsed && activePanel === 'playback'}
+              aria-controls="playback-panel"
+              aria-label="Playback"
+              title="Playback"
+              onClick={() => handleTabClick('playback')}
+            >
+              <SlidersHorizontal size={18} aria-hidden="true" />
+              <span className="file-rail-tab-label">Playback</span>
+            </button>
+          )}
           {chatPanel && (
             <button
               type="button"
@@ -857,6 +875,20 @@ export const FileRail: React.FC<FileRailProps> = ({
           </div>
           {analysisPanel ?? <p className="analysis-status">Open a score to analyze.</p>}
         </section>
+        {playbackPanel && (
+          <section
+            className="file-rail-section"
+            id="playback-panel"
+            role="tabpanel"
+            aria-labelledby="playback-tab-title"
+            hidden={collapsed || activePanel !== 'playback'}
+          >
+            <div className="rail-section-header">
+              <h2 className="rail-section-title" id="playback-tab-title">Playback</h2>
+            </div>
+            {playbackPanel}
+          </section>
+        )}
         {chatPanel && (
           <section
             className="file-rail-chat-panel"

@@ -1,4 +1,5 @@
 import { AnalysisPanel } from './components/AnalysisPanel';
+import { PlaybackPanel } from './components/PlaybackPanel';
 import { useScoreAnalysis } from './analysis/useScoreAnalysis';
 import type abcjs from 'abcjs';
 import type { StaffSoundTarget } from './components/StaffInstruments';
@@ -75,6 +76,7 @@ export const WATERFALL_VISIBLE_KEY = 'chorale.workspace.waterfallVisible';
 
 export const App: React.FC = () => {
   const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [chordsEnabled, setChordsEnabled] = useState(false);
   const [staffSound, setStaffSound] = useState<{ documentId: string; target: StaffSoundTarget } | null>(null);
   const {
     documents,
@@ -550,6 +552,7 @@ export const App: React.FC = () => {
           onOpenHistory={openHistoryModal}
           historyCount={editingHistory.length}
           analysisPanel={<AnalysisPanel analysis={scoreAnalysis} ai={aiProviders} hasScore={Boolean(activeDocument)} onSettings={openAnalysisSettings} />}
+          playbackPanel={<PlaybackPanel hasScore={Boolean(activeDocument)} chordsEnabled={chordsEnabled} onChordsEnabledChange={setChordsEnabled} />}
           chatPanel={aiProviders.desktopAvailable ? (
             <AgentChatPanel
               // The rail hides the panel without unmounting its composer or cancelling a response.
@@ -939,6 +942,7 @@ export const App: React.FC = () => {
                 totalMeasures={totalMeasures}
                 activeAnchor={activeAnchor}
                 measurePreviewRequest={measurePreviewRequest}
+                chordsEnabled={chordsEnabled}
                 onPlaybackPositionChange={handlePlaybackPositionChange}
                 onPlaybackSourceRangesChange={setPlaybackSourceRanges}
               />
