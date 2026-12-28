@@ -7,9 +7,11 @@ updated: 2026-10-31
 status: "implemented"
 source_files:
   - src/components/AbcEditor.tsx
+  - src/components/AbcEditingHelp.tsx
   - src/chorale-theme.css
   - src/music/abcPresentation.ts
   - src/music/abcCompletions.ts
+  - src/music/abcEditorShortcuts.ts
   - src/components/SheetMusicView.tsx
   - src/components/AudioPlayer.tsx
   - src/components/ScoreMetadataHeader.tsx
@@ -20,6 +22,7 @@ source_files:
   - src/App.tsx
 test_files:
   - src/components/__tests__/AbcEditor.test.tsx
+  - src/hooks/__tests__/useWorkspaceLayout.test.tsx
   - src/music/__tests__/abcPresentation.test.ts
   - src/music/__tests__/abcCompletions.test.ts
   - src/components/__tests__/SheetMusicView.test.tsx
@@ -46,13 +49,14 @@ Define the ABC editor as a first-class workspace pane rather than a loose debug 
 
 ## 2. Pane behavior
 
-The editor appears as an optional pane within the central workspace, defaulting to a horizontal **Lower ABC Strip** (`layout-vertical`, default height 240px) docked beneath the Sheet pane so the score and its right-hand Margin Annotation Rail retain 100% horizontal width, while also supporting side-by-side (`layout-horizontal`) and split-stack arrangements.
+The editor appears as an optional pane within the central workspace, defaulting to a horizontal **Lower ABC Strip** (`layout-vertical`, default height 480px) docked beneath the Sheet pane so the score and its right-hand Margin Annotation Rail retain 100% horizontal width, while also supporting side-by-side (`layout-horizontal`) and split-stack arrangements.
 
 Required behavior:
 
 - split view with the score remaining primary
-- draggable divider between score and editor (height bounded between 180px and available workspace height minus 200px Sheet minimum, default 240px in vertical mode; width bounded between 320px and 720px, default 420px in horizontal mode)
+- draggable divider between score and editor (height bounded between 180px and available workspace height minus 200px Sheet minimum and the divider, default 480px in vertical mode; width bounded between 320px and 720px, default 420px in horizontal mode)
 - persistent editor visibility, height, and width state stored in local storage (`chorale.workspace.editorVisible`, `chorale.workspace.editorHeight`, `chorale.workspace.editorWidth`)
+- existing saved heights increase by 50% once, tracked by `chorale.workspace.editorHeightVersion=2`; subsequent resizing and reloads retain the chosen height and normal viewport bounds
 - editor dimensions that can be adjusted without collapsing the score
 - opening from the global header `ABC code` toggle or the `+` pane launcher
 
@@ -178,6 +182,16 @@ cancels a draft. Header and Raw Source editing keep their normal key behavior.
 Measure cells expose the shortcuts through their tooltip, with one shortcut per
 line. Measure-number headers remain clickable selection controls but are excluded
 from Tab/Shift+Tab traversal; keyboard focus visits the actionable voice cells.
+
+Tab or Shift+Tab focus on a measure source cell also opens editing help beside its
+measure card. The popup lists editing, voice/measure navigation, selection, completion,
+preview, and cancellation shortcuts without taking focus from the cell. It follows
+the focused measure during scrolling and stays inside the viewport. Pointer-only and
+programmatic focus do not open it. Escape, moving focus away from the measure cells,
+switching view/document, hiding the editor, or **Got it** dismisses the popup.
+**Don't display next time** dismisses it and remembers the choice across reloads in
+`chorale.workspace.hideAbcEditingHelp`. F1 focuses the help controls without
+interrupting Tab traversal between source cells; Escape from help returns to the cell.
 
 While editing, measure jumps and Tab/Shift+Tab move a shared editing-position cue
 in both the ABC timeline and the sheet. Both panes scroll the destination measure

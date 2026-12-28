@@ -9,6 +9,7 @@ source_files:
   - src/components/SettingsModal.tsx
   - src/components/AISettingsModal.tsx
   - src/components/DefaultAnalysisModel.tsx
+  - src/components/AppearanceSettings.tsx
   - src/agent/useAIProviders.ts
   - electron/ai/connectionStore.ts
   - electron/ai/electronCipher.ts
@@ -54,6 +55,7 @@ Provide an accessible, streamlined Settings modal for application-level preferen
 ## 3. Settings Tabs
 
 ### Appearance
+- Browser and desktop settings share `AppearanceSettings`, including the theme, hall/accent color and interface scale controls. Each dialog keeps the appearance preference hook mounted while closed so system-theme and cross-window changes continue to apply.
 - Provides Recital, Studio and Match system themes. Recital offers four hall colors; Studio offers Linen, Sage, Clay and Lavender accents. Each palette is validated and persisted independently, and synchronized across open clients. See [Recital visual foundation](recital-visual-language.md).
 - Controls persistent interface scale between `80%` and `160%` in increments of 10%.
 - Includes a live percentage indicator and a "Reset to 100%" button.

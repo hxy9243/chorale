@@ -9,6 +9,7 @@ source_files:
   - src/chorale-theme.css
   - src/styles/controls.css
   - src/styles/recital.css
+  - src/styles/workspace-split-stack.css
   - src/styles/waterfall.css
   - src/styles/mcp-integration.css
   - src/components/ErrorBoundary.tsx
@@ -50,6 +51,8 @@ Sound controls use vermilion. Chat and selected score context use blue. Files, T
 Load only DM Sans 400/500/600 for interface text, Instrument Serif 400 and italic for score/display titles, and DM Mono 400/500 for source and music metadata. Use only `--font-ui`, `--font-title`, and `--font-meta` in application styles. Music glyph fallbacks remain available for notation controls. Consolidate legacy color aliases centrally, remove superseded visual declarations, and preserve layout-related overrides until their contracts are separately replaced.
 
 Pane tabs attach to a visible one-pixel pane boundary. Left-rail tabs are flat icon-and-label controls with a small underline for the active panel; keyboard focus uses a thin neutral outline. Raised active tiles, inset shadows and decorative active borders are excluded.
+
+While dragging a pane tab, keep the tab opaque and show the drop target with a visible accent tint, a solid three-pixel outline and a contrasting outer keyline. Its label uses an opaque accent surface with contrasting text. Recital uses its light signal accent; Studio follows the selected accent palette. The three-pane target map keeps inactive labels readable and makes the active target distinct. The outline/keyline must remain visible against score paper, source panes and the workspace backdrop in every palette; drag cancellation and drop behavior stay unchanged.
 
 The paper score and floating controls have the two elevation levels from DESIGN.md; panels and rows remain flat. Only the notation column paints paper and its shadow. A single compact gutter replaces nested workspace padding; range annotations sit alongside on the backdrop, and empty annotation tracks collapse. Use consistent chip/control/panel/popover radii. Theme transitions respect reduced motion. High contrast raises muted text and separator contrast.
 
