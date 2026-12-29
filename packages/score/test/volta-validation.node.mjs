@@ -169,3 +169,38 @@ test('validateScoreAlignment flags missing repeat barlines and duration mismatch
     assert.ok(codes.has('BAR_DURATION_MISMATCH'), `expected BAR_DURATION_MISMATCH, got ${[...codes]}`);
   });
 });
+
+test('normalizeMusicXmlDirections collapses embedded newlines inside lyric text', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Voice</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type><lyric number="1"><text>1.\n  Fern</text></lyric></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type><lyric number="1"><text>und</text></lyric></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+  withDom((document) => {
+    const { abc } = parseMusicXmlForImport(xml, { cache: false });
+    const target = document.body.appendChild(document.createElement('div'));
+    const [tune] = renderEngravedScore(target, abc, { add_classes: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS });
+    const result = validateScoreAlignment(tune, { sourceMeasures: 2 });
+    assert.equal(result.ok, true, JSON.stringify(result.issues));
+  });
+});

@@ -129,7 +129,8 @@ test('playback emits stable note identities and score-time seconds', () => {
   assert.notEqual(timeline.notes[0].id, timeline.notes[1].id);
 });
 
-test('engraving connects closing bar strokes without concealing mismatched durations', () => {
+test('engraving locks barlines across duration mismatches while validator still reports source bugs', async () => {
+  const { validateScoreAlignment } = await import('@chorale/score/engraving');
   const source = [
     'X:1', 'M:4/4', 'L:1/4', '%%score { (T U) | B }', 'K:C',
     'V:T', 'C3 C63/64 |', 'V:U', 'G4 |', 'V:B clef=bass', 'C,4 |',
@@ -143,9 +144,11 @@ test('engraving connects closing bar strokes without concealing mismatched durat
     assert.equal(mismatch.moved[0].bar, 1);
     const [aligned] = renderEngravedScore(container, source, options);
     assert.deepEqual(findStaffBarlineMismatches(aligned), []);
-    assert.ok(container.querySelector('[data-name="bar"][transform^="translate("]'));
     const [underfilled] = renderEngravedScore(container, source.replace('C,4', 'C,3 C,/2'), options);
-    assert.equal(findStaffBarlineMismatches(underfilled)[0].moved[0].bar, 1);
+    assert.deepEqual(findStaffBarlineMismatches(underfilled), []);
+    const validation = validateScoreAlignment(underfilled);
+    assert.equal(validation.ok, false);
+    assert.ok(validation.issues.some((issue) => issue.code === 'BAR_DURATION_MISMATCH'));
   } finally {
     container.remove();
   }

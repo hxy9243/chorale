@@ -1,5 +1,6 @@
 import type abcjs from 'abcjs';
 import { buildScoreTiming, compareRational, addRational, createRational } from '../structure/score-timing.mjs';
+import { getPaddedBarDurationMismatches } from './abcjs-compatibility.js';
 import { findStaffBarlineMismatches } from './staff-alignment.js';
 
 export type ScoreIssueSeverity = 'error' | 'warning';
@@ -557,7 +558,23 @@ export function validateScoreAlignment(
     expandedBars = expandVoiceRepeatBars(voiceBars[0].bars).length;
   }
 
-  // Exact rational duration alignment across voices per written measure (from buildScoreTiming).
+  // Exact rational duration alignment across voices per written measure (from buildScoreTiming),
+  // plus any real source duration mismatches that padVoicesAtBarlines() repaired during engraving.
+  const paddedMismatches = getPaddedBarDurationMismatches(tune);
+  const reportedDurationKeys = new Set<string>();
+  for (const padded of paddedMismatches) {
+    const key = `${padded.measure}:${padded.voiceId}`;
+    reportedDurationKeys.add(key);
+    issues.push({
+      code: 'BAR_DURATION_MISMATCH',
+      severity: 'error',
+      measure: padded.measure,
+      voice: padded.voiceId,
+      expected: padded.expected,
+      actual: padded.actual,
+      message: `Measure ${padded.measure}: ${padded.voiceId} duration ${padded.actual} padded to ${padded.expected} at barline.`,
+    });
+  }
   if (timingResult && timingResult.voices.length >= 2) {
     const zero = createRational(0);
     const perVoiceMeasureDurs = timingResult.voices.map((voice) => {
@@ -579,6 +596,8 @@ export function validateScoreAlignment(
         const otherDur = perVoiceMeasureDurs[v].durs.get(m.measure);
         if (!otherDur || compareRational(otherDur, zero) <= 0) continue;
         if (compareRational(otherDur, refDur) !== 0) {
+          const key = `${m.measure}:${perVoiceMeasureDurs[v].voiceId}`;
+          if (reportedDurationKeys.has(key)) continue;
           issues.push({
             code: 'BAR_DURATION_MISMATCH',
             severity: 'error',

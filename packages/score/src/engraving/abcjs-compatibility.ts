@@ -111,6 +111,7 @@ interface ParsedEvent {
   pitches?: unknown[];
   gracenotes?: unknown[];
   rest?: { type: string };
+  noStem?: boolean;
   startTriplet?: number;
   endTriplet?: boolean;
   tripletMultiplier?: number;
@@ -354,6 +355,210 @@ export function normalizeWholeRestDurations(tune: abcjs.TuneObject, notation?: s
   }
 }
 
+export interface PaddedBarDurationMismatch {
+  measure: number;
+  voiceId: string;
+  expected: string;
+  actual: string;
+}
+
+const paddedBarMismatches = new WeakMap<abcjs.TuneObject, PaddedBarDurationMismatch[]>();
+
+export function getPaddedBarDurationMismatches(tune: abcjs.TuneObject | undefined): PaddedBarDurationMismatch[] {
+  return (tune && paddedBarMismatches.get(tune)) ?? [];
+}
+
+function gcdNum(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+function formatQuarterDuration(wholeNotes: number): string {
+  const quarters = wholeNotes * 4;
+  // Approximate cleanly for diagnostic reporting (powers/small multiples up to 192).
+  let bestNum = Math.round(quarters);
+  let bestDen = 1;
+  let bestErr = Math.abs(quarters - bestNum);
+  for (const den of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192]) {
+    const num = Math.round(quarters * den);
+    const err = Math.abs(quarters - num / den);
+    if (err < bestErr - 1e-7) {
+      bestNum = num;
+      bestDen = den;
+      bestErr = err;
+    }
+    if (bestErr < 1e-6) break;
+  }
+  const d = gcdNum(bestNum, bestDen);
+  return `${bestNum / d}/${bestDen / d}`;
+}
+
+interface BarSlice {
+  voice: ParsedEvent[];
+  insertIndex: number;
+  duration: number;
+  hasNotes: boolean;
+  inOpenTriplet: boolean;
+  isMultiRest: boolean;
+  isSplitEnd: boolean;
+  isPickupCandidate: boolean;
+}
+
+/**
+ * Pads shorter voices at each barline boundary with a synthetic invisible rest
+ * so every active voice reaches max(barDuration) before the barline. Keeps
+ * abcjs horizontal layout and setUpAudio() locked at measure boundaries even
+ * for overlong bars, while recording every real mismatch in a WeakMap so
+ * validateScoreAlignment() still flags BAR_DURATION_MISMATCH source bugs.
+ */
+export function padVoicesAtBarlines(tune: abcjs.TuneObject): void {
+  const lines = (tune as unknown as ParsedTuneLines).lines ?? [];
+  if (!lines.length) return;
+
+  // Group written bars per voice ID across lines.
+  const voiceBarLists = new Map<string, BarSlice[]>();
+  const voiceTupletState = new Map<string, { multiplier: number; remaining: number }>();
+
+  for (const line of lines) {
+    let slot = 0;
+    for (const staff of line.staff ?? []) {
+      for (const voice of staff?.voices ?? []) {
+        const voiceId = `voice-${++slot}`;
+        if (!voiceBarLists.has(voiceId)) voiceBarLists.set(voiceId, []);
+        if (!voiceTupletState.has(voiceId)) voiceTupletState.set(voiceId, { multiplier: 1, remaining: 0 });
+        const bars = voiceBarLists.get(voiceId)!;
+        const tup = voiceTupletState.get(voiceId)!;
+
+        let cur: BarSlice = {
+          voice,
+          insertIndex: 0,
+          duration: 0,
+          hasNotes: false,
+          inOpenTriplet: tup.remaining > 0,
+          isMultiRest: false,
+          isSplitEnd: false,
+          isPickupCandidate: false,
+        };
+
+        for (let idx = 0; idx < voice.length; idx++) {
+          const event = voice[idx];
+          if (event.el_type === 'bar') {
+            if (event.type === 'bar_invisible') continue;
+            if (cur.hasNotes) {
+              cur.insertIndex = idx;
+              cur.inOpenTriplet = tup.remaining > 0;
+              cur.isSplitEnd = Boolean(event.type && /right_repeat|dbl_repeat/.test(event.type));
+              bars.push(cur);
+              cur = {
+                voice,
+                insertIndex: idx + 1,
+                duration: 0,
+                hasNotes: false,
+                inOpenTriplet: tup.remaining > 0,
+                isMultiRest: false,
+                isSplitEnd: false,
+                isPickupCandidate: false,
+              };
+            } else {
+              cur.insertIndex = idx + 1;
+            }
+            continue;
+          }
+          if (event.el_type !== 'note' || event.rest?.type === 'spacer') continue;
+          if (event.startTriplet && event.tripletMultiplier !== undefined) {
+            tup.multiplier = event.tripletMultiplier;
+            tup.remaining = event.tripletR ?? event.startTriplet;
+          }
+          if (event.rest?.type === 'multimeasure' || event.rest?.type === 'invisible-multimeasure') {
+            cur.isMultiRest = true;
+            cur.hasNotes = true;
+          } else if (typeof event.duration === 'number' && Number.isFinite(event.duration) && event.duration >= 0) {
+            cur.hasNotes = true;
+            cur.duration += event.duration * tup.multiplier;
+          }
+          if (tup.remaining > 0) {
+            tup.remaining--;
+            if (tup.remaining === 0) tup.multiplier = 1;
+          }
+          if (event.endTriplet) {
+            tup.remaining = 0;
+            tup.multiplier = 1;
+          }
+        }
+        if (cur.hasNotes) {
+          cur.insertIndex = voice.length;
+          cur.inOpenTriplet = tup.remaining > 0;
+          bars.push(cur);
+        }
+      }
+    }
+  }
+
+  const voiceEntries = [...voiceBarLists.entries()];
+  if (voiceEntries.length < 2) return;
+
+  // Only synchronize when voices have the same bar count (avoid wildly mis-padding dropped barlines).
+  const refCount = voiceEntries[0][1].length;
+  if (refCount === 0 || voiceEntries.some(([, bars]) => bars.length !== refCount)) return;
+
+  const EPS = 1e-5;
+  const MAX_PAD_WHOLE = 4;
+  // Insertions are queued per voice array and applied back-to-front so indices stay valid.
+  const insertions = new Map<ParsedEvent[], Array<{ index: number; event: ParsedEvent }>>();
+  const recorded: PaddedBarDurationMismatch[] = [];
+
+  for (let b = 0; b < refCount; b++) {
+    const slices = voiceEntries.map(([voiceId, bars]) => ({ voiceId, slice: bars[b] }));
+    if (slices.some(({ slice }) => slice.isMultiRest || slice.inOpenTriplet)) continue;
+    const active = slices.filter(({ slice }) => slice.hasNotes && slice.duration > EPS);
+    if (active.length < 2) continue;
+    const maxDur = Math.max(...active.map(({ slice }) => slice.duration));
+    const minDur = Math.min(...active.map(({ slice }) => slice.duration));
+    if (maxDur - minDur <= EPS) continue;
+    // Skip pathological jumps that indicate a missing barline rather than a beat mismatch.
+    if (maxDur - minDur > MAX_PAD_WHOLE) continue;
+
+    for (const { voiceId, slice } of active) {
+      const deficit = maxDur - slice.duration;
+      if (deficit <= EPS) continue;
+      recorded.push({
+        measure: b + 1,
+        voiceId,
+        expected: formatQuarterDuration(maxDur),
+        actual: formatQuarterDuration(slice.duration),
+      });
+      const list = insertions.get(slice.voice) ?? [];
+      list.push({
+        index: slice.insertIndex,
+        event: {
+          el_type: 'note',
+          rest: { type: 'invisible' },
+          duration: deficit,
+          noStem: true,
+        } as ParsedEvent,
+      });
+      insertions.set(slice.voice, list);
+    }
+  }
+
+  for (const [voice, list] of insertions.entries()) {
+    list.sort((a, b) => b.index - a.index);
+    for (const { index, event } of list) {
+      voice.splice(index, 0, event);
+    }
+  }
+
+  if (recorded.length) {
+    paddedBarMismatches.set(tune, recorded);
+  }
+}
+
 export function parseCompatibleAbc(abc: string, parseOnly = abcjs.parseOnly): abcjs.TuneObject[] {
   const { notation, tuplets } = prepareCompatibleAbc(abc);
   const tunes = parseOnly(notation);
@@ -361,6 +566,7 @@ export function parseCompatibleAbc(abc: string, parseOnly = abcjs.parseOnly): ab
     restoreExtendedTuplets(tune, tuplets, notation);
     normalizeTrailingGraceSpacers(tune);
     normalizeWholeRestDurations(tune, notation);
+    padVoicesAtBarlines(tune);
     installOrnamentPlayback(tune);
   });
   return tunes;

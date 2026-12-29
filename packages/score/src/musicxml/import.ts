@@ -72,6 +72,13 @@ export function normalizeMusicXmlDirections(xmlContent: string): string {
   return xmlContent
     .replace(/(<pedal\b[^>]*\btype\s*=\s*["'])discontinue(["'])/gi, '$1stop$2')
     .replace(
+      /<lyric\b[^>]*>[\s\S]*?<\/lyric>/gi,
+      (lyricBlock) => lyricBlock.replace(
+        /(<text\b[^>]*>)([^<]*[\r\n][^<]*)(<\/text>)/gi,
+        (_match, open: string, text: string, close: string) => `${open}${text.replace(/[\r\n]+/g, ' ').replace(/[ \t]{2,}/g, ' ').trim()}${close}`,
+      ),
+    )
+    .replace(
       /(<accidental\b[^>]*>)\s*(natural-flat|natural-sharp|natural-double-sharp|double-sharp-natural|natural-double-flat|double-flat-natural)\s*(<\/accidental>)/gi,
       (_match, open: string, value: string, close: string) => `${open}${COMPOUND_ACCIDENTAL_MAP[value.toLowerCase()] ?? value}${close}`,
     )
