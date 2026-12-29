@@ -1016,4 +1016,19 @@ describe('AudioPlayer Component', () => {
     expect(playback.getPosition()).toEqual({ currentSeconds: 0, isPlaying: false });
   });
 
+  it('defaults chord-symbol accompaniment (gchord) off and toggles it on demand', async () => {
+    render(<AudioPlayer tunes={[mockTune]} />);
+    await waitFor(() => expect(screen.getByText('Synth Ready')).toBeDefined());
+
+    const chordsBtn = screen.getByRole('button', { name: 'Chords' });
+    expect(chordsBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(mockSynthControl.setTune.mock.lastCall?.[2].chordsOff).toBe(true);
+
+    fireEvent.click(chordsBtn);
+    await waitFor(() => {
+      expect(chordsBtn.getAttribute('aria-pressed')).toBe('true');
+      expect(mockSynthControl.setTune.mock.lastCall?.[2].chordsOff).toBe(false);
+    });
+  });
+
 });

@@ -1,0 +1,168 @@
+/* Pane controls shared by the Chorale workspace and Online Studio. */
+.chorale-sheet-scroll {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.chorale-pane-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.chorale-pane-divider[aria-orientation="vertical"], .is-resizing-col { cursor: col-resize; }
+.chorale-pane-divider[aria-orientation="horizontal"], .is-resizing-row { cursor: row-resize; }
+:is(.is-resizing-row, .is-resizing-col) { user-select: none; }
+
+.chorale-pane-divider > span {
+  align-self: center;
+  width: 3px;
+  height: 32px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--signal-sound, #e2805f);
+  opacity: .55;
+}
+
+.chorale-pane-divider[aria-orientation="horizontal"] > span { width: 32px; height: 3px; }
+.chorale-pane-divider:is(:hover, :active, :focus-visible) > span { opacity: 1; }
+
+.chorale-context-surface {
+  position: fixed;
+  max-height: calc(100dvh - 16px);
+}
+
+/* Tab dragging and workspace rearranging */
+:is(.pane-tab, .studio-pane-tab) {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+:is(.pane-tab, .studio-pane-tab).is-dragging {
+  cursor: grabbing !important;
+  opacity: 1;
+}
+
+body.is-rearranging-panes {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+body.is-rearranging-panes * {
+  cursor: grabbing !important;
+}
+
+.pane-snap-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+}
+
+.pane-snap-indicator {
+  position: absolute;
+  background: var(--pane-drag-fill, color-mix(in srgb, var(--signal-context) 24%, transparent));
+  border: 3px solid var(--pane-drag-accent, var(--signal-context));
+  outline: 1px solid var(--surface-frame);
+  border-radius: var(--radius-control);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 120ms ease-out;
+  animation: paneSnapFadeIn 100ms ease-out;
+}
+
+@keyframes paneSnapFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.pane-snap-indicator.snap-top {
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  height: calc(50% - 12px);
+}
+
+.pane-snap-indicator.snap-bottom {
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  height: calc(50% - 12px);
+}
+
+.pane-snap-indicator.snap-left {
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  width: calc(50% - 12px);
+}
+
+.pane-snap-indicator.snap-right {
+  top: 8px;
+  bottom: 8px;
+  right: 8px;
+  width: calc(50% - 12px);
+}
+
+.pane-snap-indicator-content {
+  background: var(--pane-drag-accent, var(--signal-context));
+  color: var(--pane-drag-label-ink, var(--surface-frame));
+  padding: 6px 14px;
+  border-radius: var(--radius-float);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  letter-spacing: 0.02em;
+}
+
+.pane-snap-indicator:is(.snap-top-left, .snap-top-right, .snap-bottom-left, .snap-bottom-right) {
+  width: calc(50% - 12px);
+  height: calc(50% - 12px);
+}
+.pane-snap-indicator:is(.snap-top-left, .snap-top-right) { top: 8px; }
+.pane-snap-indicator:is(.snap-bottom-left, .snap-bottom-right) { bottom: 8px; }
+.pane-snap-indicator:is(.snap-top-left, .snap-bottom-left) { left: 8px; }
+.pane-snap-indicator:is(.snap-top-right, .snap-bottom-right) { right: 8px; }
+
+.pane-snap-target-map { position: absolute; inset: 0; display: grid; padding: 4px; }
+.pane-snap-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 6px;
+  border: 1px dashed var(--line-pane);
+  background: color-mix(in srgb, var(--surface-wing) 55%, transparent);
+}
+.pane-snap-zone span {
+  padding: 5px 8px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-chip);
+  background: var(--surface-wing);
+  color: var(--text);
+  font: 500 11px/1.4 var(--font-ui);
+  text-align: center;
+}
+.pane-snap-zone.is-active { background: color-mix(in srgb, var(--surface-wing) 88%, transparent); }
+.pane-snap-zone.is-active:not(.is-center) span { visibility: hidden; }
+.pane-snap-zone.is-center { border-style: solid; }

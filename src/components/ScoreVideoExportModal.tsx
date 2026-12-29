@@ -11,14 +11,11 @@ import {
   type ScoreVideoAudioCache,
 } from '../music/scoreVideoRecorder';
 import {
-  ScoreVideoTimeline,
-} from '../music/scoreVideoTimeline';
-import {
-  ScoreVideoRenderer,
+  ScoreVideoTimeline, ScoreVideoRenderer,
   type ScoreVideoTheme,
   type ScoreVideoAspectRatio,
   type ScoreVideoVisualization,
-} from '../music/scoreVideoRenderer';
+} from '@chorale/score/video';
 
 export interface ScoreVideoExportModalProps {
   open: boolean;

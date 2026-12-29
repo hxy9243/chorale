@@ -185,6 +185,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const isReady = Boolean(currentTune && loadedTransport === transport);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [chordsEnabled, setChordsEnabled] = useState<boolean>(false);
+  const chordsOffRef = useRef<boolean>(true);
+  useLayoutEffect(() => { chordsOffRef.current = !chordsEnabled; }, [chordsEnabled]);
   const [volume, setVolume] = useState<number>(0.8);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [audioError, setAudioError] = useState<{ message: string; retry?: 'initialize' | 'play' } | null>(null);
@@ -442,8 +445,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         await initAbcjsSynth(createSynth, {
           visualObj: mixedTune(currentTune),
           soundFontVolumeMultiplier: soundFontBaseVolume,
+          chordsOff: chordsOffRef.current,
           pan: [0],
-          chordsOff: !chordsEnabled,
         });
 
         if (cancelled) return;
@@ -457,7 +460,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         const visualTune = mixedTune(renderedTuneRef.current ?? currentTune);
         try {
           await synthControl.setTune(visualTune, false, {
-            chordsOff: !chordsEnabled,
+            chordsOff: chordsOffRef.current,
             sequenceCallback,
             soundFontUrl: 'https://paulrosen.github.io/midi-js-soundfonts/abcjs/',
             soundFontVolumeMultiplier: soundFontBaseVolume,
@@ -466,7 +469,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           if (cancelled) return;
           console.warn('SoundFont setTune failed, using built-in synth:', sfErr);
           await synthControl.setTune(visualTune, false, {
-            chordsOff: !chordsEnabled,
+            chordsOff: chordsOffRef.current,
             sequenceCallback,
             soundFontVolumeMultiplier: soundFontBaseVolume,
           });
@@ -940,6 +943,30 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             {[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => <option key={speed} value={speed}>{speed}×</option>)}
           </select>
         </label>
+
+        <button
+          type="button"
+          className={`btn btn-ghost btn-sm${chordsEnabled ? ' is-active' : ''}`}
+          aria-pressed={chordsEnabled}
+          title="Toggle chord-symbol accompaniment (gchord)"
+          onClick={() => {
+            const next = !chordsEnabled;
+            chordsOffRef.current = !next;
+            recoveryRef.current = {
+              transport,
+              seconds: getExactPosition().currentSeconds,
+              duration: totalDurationMsRef.current / 1000 * playbackSpeedRef.current,
+            };
+            setChordsEnabled(next);
+            setIsPlaying(false);
+            setPlaybackSpeed(1);
+            setLoadedTransport(null);
+            setSynthGeneration((generation) => generation + 1);
+          }}
+          disabled={!isReady || isChangingSpeed || isStarting}
+        >
+          Chords
+        </button>
 
         <div className="control-slider-group">
           <button

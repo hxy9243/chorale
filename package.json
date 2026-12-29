@@ -18,7 +18,8 @@
     "package:antigravity": "node tools/package-antigravity.mjs",
     "package": "npm run package:codex && npm run package:antigravity",
     "lint": "oxlint",
-    "test": "node --test test/*.node.mjs && vitest run",
+    "test": "node --test test/*.node.mjs && vitest run && npm run test:libraries",
+    "test:libraries": "npm test --workspace @chorale/score --workspace @chorale/workspace",
     "test:mcp": "node --test test/*.node.mjs",
     "test:unit": "vitest run",
     "preview": "vite preview",
@@ -88,6 +89,9 @@
     "bin/",
     "server/",
     "shared/",
+    "packages/score/src/structure/",
+    "packages/score/src/editing/measures.mjs",
+    "packages/score/src/musicxml/decode.mjs",
     "dist/",
     "dist-electron/",
     "docs/",
@@ -99,5 +103,9 @@
   ],
   "bundleDependencies": [
     "abc-utils"
+  ],
+  "workspaces": [
+    "packages/score",
+    "packages/workspace"
   ]
 }

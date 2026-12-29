@@ -1,5 +1,5 @@
 import { convertMusicXmlToAbc } from '@educandu/abc-tools';
-import JSZip from 'jszip';
+import { decodeMusicXml } from '../../packages/score/src/musicxml/decode.mjs';
 import { DOMParser } from 'linkedom/worker';
 import { SaxesParser } from 'saxes';
 import { readFile } from 'node:fs/promises';
@@ -22,30 +22,7 @@ export const extractMusicXmlString = async (input) => {
     throw new Error('Unsupported MusicXML input type.');
   }
 
-  // Check if zipped MXL archive
-  try {
-    const zip = await JSZip.loadAsync(buffer);
-    const container = zip.file('META-INF/container.xml');
-    if (container) {
-      const containerText = await container.async('text');
-      const rootPath = new DOMParser().parseFromString(containerText, 'text/xml')
-        .getElementsByTagName('rootfile')[0]?.getAttribute('full-path');
-      if (rootPath && zip.file(rootPath)) {
-        return await zip.file(rootPath).async('text');
-      }
-    }
-
-    // Fallback: find first .xml or .musicxml file in zip
-    for (const [relativePath, file] of Object.entries(zip.files)) {
-      if ((relativePath.endsWith('.xml') || relativePath.endsWith('.musicxml')) && !relativePath.startsWith('META-INF')) {
-        return await file.async('text');
-      }
-    }
-  } catch {
-    // Not a zip file, parse as utf-8 string
-  }
-
-  return Buffer.from(buffer).toString('utf8');
+  return decodeMusicXml(buffer, (xml) => new DOMParser().parseFromString(xml, 'text/xml'));
 };
 
 /**

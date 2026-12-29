@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { paneLayoutAfterSnap, paneSnapLayout, type SnapTarget } from '../../packages/workspace/workspace.mjs';
 
 export type PaneOrientation = 'horizontal' | 'vertical' | 'split-left' | 'split-right';
 export type PaneOrder = 'sheet-first' | 'editor-first';
-export type SnapTarget = 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'bottom-left' | 'top-right' | 'bottom-right';
+export type { SnapTarget } from '../../packages/workspace/workspace.mjs';
 export type WorkspacePaneId = 'sheet' | 'editor' | 'waterfall';
 
 export const PANE_ORIENTATION_KEY = 'chorale.workspace.paneOrientation';
@@ -82,14 +83,9 @@ export function useWorkspacePanes(): UseWorkspacePanesResult {
   }, [setPaneOrder]);
 
   const rearrangePane = useCallback((draggedPane: WorkspacePaneId, target: SnapTarget) => {
-    const corner = target.includes('-');
-    setPaneOrientation(corner ? (target.endsWith('left') ? 'split-left' : 'split-right')
-      : target === 'top' || target === 'bottom' ? 'vertical' : 'horizontal');
-    setPaneSequence((sequence) => {
-      const others = sequence.filter((id) => id !== draggedPane);
-      if (corner) return target.startsWith('top') ? [draggedPane, ...others] : [others[0], draggedPane, others[1]];
-      return target === 'left' || target === 'top' ? [draggedPane, ...others] : [...others, draggedPane];
-    });
+    const layout = paneSnapLayout(target);
+    setPaneOrientation(layout === 'rows' ? 'vertical' : layout === 'columns' ? 'horizontal' : layout);
+    setPaneSequence((sequence) => paneLayoutAfterSnap(draggedPane, target, sequence).order);
   }, []);
 
   const openSheetPane = useCallback((editorVisible: boolean) => {

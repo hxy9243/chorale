@@ -694,7 +694,7 @@ export const App: React.FC = () => {
                   )}
 
                   {abcCode.includes('% Chorale scan source:') && <p className="scan-completed-notice" role="status">Imported from a scan. Check notes, rhythms and voice assignments against the original.</p>}
-                  <div className="score-canvas">
+                  <div className="score-canvas chorale-sheet-scroll">
                     <div className="score-sheet">
                       {buildStatus === 'invalid' && (
                         <div className="workspace-status-row invalid" role="alert">
@@ -919,13 +919,13 @@ export const App: React.FC = () => {
             {splitStack.active && splitStack.hasColumns && <button
               type="button" role="separator" aria-label="Resize split columns" aria-orientation="vertical"
               aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(splitStack.columns * 100)}
-              className="stack-divider stack-column-divider" style={{ gridColumn: 2, gridRow: '1 / -1' }}
+              className="stack-divider stack-column-divider chorale-pane-divider" style={{ gridColumn: 2, gridRow: '1 / -1' }}
               onPointerDown={splitStack.beginColumnResize} onKeyDown={splitStack.onColumnKeyDown}
             ><span /></button>}
             {splitStack.active && splitStack.hasRows && <button
               type="button" role="separator" aria-label="Resize stacked panes" aria-orientation="horizontal"
               aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(splitStack.rows * 100)}
-              className="stack-divider stack-row-divider" style={{ gridColumn: splitStack.stackColumn, gridRow: 2 }}
+              className="stack-divider stack-row-divider chorale-pane-divider" style={{ gridColumn: splitStack.stackColumn, gridRow: 2 }}
               onPointerDown={splitStack.beginRowResize} onKeyDown={splitStack.onRowKeyDown}
             ><span /></button>}
             {draggingPane && <PaneSnapOverlay activeSnapTarget={activeSnapTarget} paneCount={visiblePanes.length} />}

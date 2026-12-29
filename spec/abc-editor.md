@@ -10,14 +10,14 @@ source_files:
   - src/components/AbcEditingHelp.tsx
   - src/chorale-theme.css
   - src/music/abcPresentation.ts
-  - src/music/abcCompletions.ts
   - src/music/abcEditorShortcuts.ts
+  - packages/score/src/editing/completions.ts
   - src/components/SheetMusicView.tsx
   - src/components/AudioPlayer.tsx
   - src/components/ScoreMetadataHeader.tsx
-  - src/utils/abcMetadata.ts
+  - packages/score/src/editing/metadata.ts
   - src/hooks/useWorkspaceLayout.ts
-  - src/utils/abcAudio.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/components/FileRail.tsx
   - src/App.tsx
 test_files:
@@ -31,6 +31,7 @@ test_files:
   - src/utils/__tests__/abcMetadata.test.ts
   - src/App.test.tsx
 related_specs:
+  - spec/shared-score-library.md
   - spec/design.md
   - spec/workspace-layout.md
   - spec/score-surface.md

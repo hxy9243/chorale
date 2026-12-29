@@ -1,7 +1,6 @@
-import abcjs from 'abcjs';
 import { parseKeySignature } from 'abc-utils';
 
-import { prepareAbcWithMap } from '../utils/abcAudio';
+import { parseCompatibleAbc, prepareAbcWithMap } from '../utils/abcAudio';
 import { extractScore } from './scoreSnapshot';
 import { buildScoreTiming } from '../../shared/score-timing.mjs';
 import { createVoiceResolver } from '../../shared/abc-source.mjs';
@@ -219,7 +218,7 @@ const sameLine = (abc: string, range: AbcTextRange) => (
 export const buildAbcPresentation = (abc: string): AbcPresentation => {
   if (!abc.trim()) throw new Error('ABC source is empty.');
   const { prepared, toOriginalOffset } = prepareAbcWithMap(abc);
-  const tunes = abcjs.parseOnly(prepared) as unknown as ParsedTune[];
+  const tunes = parseCompatibleAbc(prepared) as unknown as ParsedTune[];
   if (tunes.length !== 1 || !tunes[0]) {
     throw new Error('Formatted ABC supports exactly one tune.');
   }
@@ -462,7 +461,7 @@ export const autoAdjustMeasureRests = (
     if (!expectedDuration) return replacement;
 
     const header = `X:1\nM:${meter}\nL:${unit.numerator}/${unit.denominator}\nK:${key}\n`;
-    const parsed = abcjs.parseOnly(header + replacement + '\n') as unknown as ParsedTune[];
+    const parsed = parseCompatibleAbc(header + replacement + '\n') as unknown as ParsedTune[];
     const events = (parsed[0]?.lines?.[0]?.staff?.[0]?.voices?.[0] || []) as ParsedElement[];
 
     const noteEvents: Array<{ event: ParsedElement; raw: string; duration: RationalDuration }> = [];

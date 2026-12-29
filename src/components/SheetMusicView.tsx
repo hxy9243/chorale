@@ -1,3 +1,4 @@
+import { DEFAULT_SCORE_ENGRAVING_OPTIONS, measureHighlightBounds } from '@chorale/score/engraving';
 import type { AnalysisDisplay, AnalysisFinding } from '../analysis/types';
 import { parseMeterBeatGrid } from '../music/meterPosition';
 import { keepAnalysisFinding } from '../analysis/scoreAnalysis';
@@ -23,11 +24,7 @@ import {
   type MeasureOccurrence,
   type PlaybackPosition,
 } from '../utils/repeatPlayback';
-import {
-  calculateCenterScrollTop,
-  animateScrollTo,
-  type SmoothScrollController,
-} from '../utils/autoScroll';
+import { attachSheetWheelZoom, clampSheetZoom, createPlaybackFollow } from '../../packages/workspace/workspace.mjs';
 import { AnnotationEditor } from './AnnotationEditor';
 import { ScoreContextMenu, type ScoreContextAction } from './ScoreContextMenu';
 import { AnnotationOverlay, type AnnotationRailGeometry } from './AnnotationOverlay';
@@ -44,8 +41,6 @@ import type { MeasureSystemsSnapshot } from '../music/abcPresentation';
 import { extractScore, getScoreMeasureMappingAbc, type ScoreMeasureMapping } from '../music/scoreSnapshot';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-const AUTO_SCROLL_DURATION_MS = 200;
-const AUTO_SCROLL_RESUME_DURATION_MS = 200;
 
 const anchorScrollBehavior = (): ScrollBehavior => (
   typeof window.matchMedia === 'function'
@@ -53,154 +48,6 @@ const anchorScrollBehavior = (): ScrollBehavior => (
     ? 'auto'
     : 'smooth'
 );
-
-type SvgBounds = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
-const isInterferingElement = (element: Element): boolean => {
-  const classes = element.classList;
-  return (
-    classes.contains('abcjs-dynamics')
-    || classes.contains('abcjs-decoration')
-    || classes.contains('abcjs-hairpin')
-    || classes.contains('abcjs-annotation')
-    || classes.contains('abcjs-chord')
-    || classes.contains('abcjs-tempo')
-    || classes.contains('abcjs-part')
-    || classes.contains('abcjs-lyric')
-    || classes.contains('abcjs-slur')
-    || classes.contains('abcjs-tie')
-    || classes.contains('abcjs-ending')
-    || classes.contains('abcjs-measure-highlight')
-    || classes.contains('abcjs-measure-hit-area')
-    || classes.contains('chorale-line-measure-number')
-    || classes.contains('chorale-above-staff-content')
-  );
-};
-
-const resolveMeasureLineClass = (
-  elements: readonly SVGGraphicsElement[],
-): string | undefined => {
-  // 1. Prefer barlines belonging to this measure
-  for (const element of elements) {
-    if (element.classList.contains('abcjs-bar')) {
-      const lineClass = Array.from(element.classList).find((className) => /^abcjs-l\d+$/.test(className));
-      if (lineClass) return lineClass;
-    }
-  }
-  // 2. Prefer notes or rests belonging to this measure
-  for (const element of elements) {
-    if (element.classList.contains('abcjs-note') || element.classList.contains('abcjs-rest')) {
-      const lineClass = Array.from(element.classList).find((className) => /^abcjs-l\d+$/.test(className));
-      if (lineClass) return lineClass;
-    }
-  }
-  // 3. Prefer non-interfering structural elements
-  for (const element of elements) {
-    if (!isInterferingElement(element)) {
-      const lineClass = Array.from(element.classList).find((className) => /^abcjs-l\d+$/.test(className));
-      if (lineClass) return lineClass;
-    }
-  }
-  // 4. Fallback to any lineClass on elements
-  return elements
-    .flatMap((element) => Array.from(element.classList))
-    .find((className) => /^abcjs-l\d+$/.test(className));
-};
-
-const measureHighlightBounds = (
-  container: HTMLDivElement,
-  measureIndex: number,
-  elements: SVGGraphicsElement[],
-): SvgBounds => {
-  const lineClass = resolveMeasureLineClass(elements);
-
-  // Filter elements to this measure's system line when known, so decorations (e.g. hairpins)
-  // that started on or crossed from another system line are completely ignored.
-  const lineElements = lineClass
-    ? elements.filter((element) => element.classList.contains(lineClass))
-    : elements;
-
-  // Clean elements exclude interfering decorations, hairpins, annotations, chords, voltas, etc.
-  const cleanElements = lineElements.filter((element) => !isInterferingElement(element));
-  const fallbackElements = cleanElements.length > 0
-    ? cleanElements
-    : lineElements.length > 0
-      ? lineElements
-      : elements;
-
-  const contentBoxes = fallbackElements.map((element) => element.getBBox());
-  const contentLeft = Math.min(...contentBoxes.map((box) => box.x));
-  const contentTop = Math.min(...contentBoxes.map((box) => box.y));
-  const contentRight = Math.max(...contentBoxes.map((box) => box.x + box.width));
-  const contentBottom = Math.max(...contentBoxes.map((box) => box.y + box.height));
-
-  const endBarBoxes = (lineClass ? lineElements : elements)
-    .filter((element) => element.classList.contains('abcjs-bar'))
-    .map((element) => element.getBBox());
-
-  const staffBoxes = lineClass
-    ? Array.from(container.querySelectorAll<SVGGraphicsElement>(`.abcjs-staff.${lineClass}`))
-      .filter((element) => typeof element.getBBox === 'function')
-      .map((element) => element.getBBox())
-    : [];
-
-  const previousBarSelector = lineClass
-    ? `.abcjs-mm${measureIndex - 1}.abcjs-bar.${lineClass}`
-    : `.abcjs-mm${measureIndex - 1}.abcjs-bar`;
-  const previousBarBoxes = measureIndex > 0
-    ? Array.from(container.querySelectorAll<SVGGraphicsElement>(previousBarSelector))
-      .filter((element) => typeof element.getBBox === 'function')
-      .map((element) => element.getBBox())
-    : [];
-
-  const endingBarLeft = endBarBoxes.length > 0
-    ? Math.max(...endBarBoxes.map((box) => box.x))
-    : null;
-
-  const openingBarBoxes = endingBarLeft === null
-    ? []
-    : endBarBoxes.filter((box) => box.x + box.width < endingBarLeft - 1);
-
-  const left = openingBarBoxes.length > 0
-    ? Math.max(...openingBarBoxes.map((box) => box.x + box.width))
-    : previousBarBoxes.length > 0
-      ? Math.max(...previousBarBoxes.map((box) => box.x + box.width))
-      : staffBoxes.length > 0
-        ? Math.min(...staffBoxes.map((box) => box.x))
-        : contentLeft;
-
-  const right = endingBarLeft !== null
-    ? endingBarLeft
-    : staffBoxes.length > 0
-      ? Math.max(...staffBoxes.map((box) => box.x + box.width))
-      : contentRight;
-
-  // Prefer staff lines for vertical boundaries so decorations above/below staff never stretch height.
-  // Fall back to barlines, then contentBoxes if staff lines are absent.
-  const verticalBoxes = staffBoxes.length > 0
-    ? staffBoxes
-    : endBarBoxes.length > 0
-      ? endBarBoxes
-      : contentBoxes;
-  const top = Math.min(...verticalBoxes.map((box) => box.y));
-  const bottom = Math.max(...verticalBoxes.map((box) => box.y + box.height));
-
-  if (right <= left || bottom <= top) {
-    return {
-      x: left < right ? left : contentLeft,
-      y: top < bottom ? top : contentTop,
-      width: Math.max(1, right > left ? right - left : contentRight - contentLeft),
-      height: Math.max(1, bottom > top ? bottom - top : contentBottom - contentTop),
-    };
-  }
-
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
 
 const resolveClickedMeasure = (
   abcElem: { measureNumber?: number } | null | undefined,
@@ -692,7 +539,7 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
   }, [annotationEditor, annotations]);
 
   const handleZoomChange = React.useCallback((newZoom: number) => {
-    const clamped = Math.max(50, Math.min(200, newZoom));
+    const clamped = clampSheetZoom(newZoom);
     if (onZoomChange) {
       onZoomChange(clamped);
     } else {
@@ -792,28 +639,7 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
   useEffect(() => {
     const element = cardRef.current;
     if (!element) return;
-    let wheelFrame: number | null = null;
-    let pendingSteps = 0;
-
-    const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        pendingSteps += e.deltaY < 0 ? 1 : -1;
-        if (wheelFrame !== null) return;
-        wheelFrame = window.requestAnimationFrame(() => {
-          wheelFrame = null;
-          const steps = pendingSteps;
-          pendingSteps = 0;
-          handleZoomChange(currentZoomRef.current + steps * 10);
-        });
-      }
-    };
-
-    element.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      element.removeEventListener('wheel', handleWheel);
-      if (wheelFrame !== null) window.cancelAnimationFrame(wheelFrame);
-    };
+    return attachSheetWheelZoom(element, (steps) => handleZoomChange(currentZoomRef.current + steps * 10));
   }, [handleZoomChange]);
 
   const measureOccurrencesRef = useRef<MeasureOccurrence[]>([]);
@@ -908,13 +734,7 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
       const spacing = chordStaffSpacing();
       const tunes = renderPlaybackScore(containerRef.current, abcCode, {
         responsive: 'resize',
-        scale: 1,
-        staffwidth: 740,
-        wrap: {
-          minSpacing: 1.5,
-          maxSpacing: 3,
-          preferredMeasuresPerLine: 4,
-        },
+        ...DEFAULT_SCORE_ENGRAVING_OPTIONS,
         // abcjs's render-option format whitelist omits these supported spacing
         // fields, so apply them to the parsed tune consumed by the renderer.
         afterParsing: (tune) => {
@@ -1063,145 +883,39 @@ export const SheetMusicView: React.FC<SheetMusicViewProps> = ({
     target.scrollIntoView?.({ behavior: anchorScrollBehavior(), block: 'center', inline: 'nearest' });
   }, [editorFocusMeasure, renderGeneration]);
 
-  const isPlayingRef = useRef<boolean>(false);
-  const isUserPausedRef = useRef<boolean>(false);
-  const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const smoothScrollControllerRef = useRef<SmoothScrollController | null>(null);
-  const lastLineTopRef = useRef<number | null>(null);
-
-  const performAutoCenter = React.useCallback((smoothDurationMs?: number) => {
-    if (!containerRef.current) return;
-    const scrollContainer = containerRef.current.closest<HTMLElement>('.score-canvas')
-      || document.querySelector<HTMLElement>('.score-canvas');
-    if (!scrollContainer) return;
-
-    const cursorEl = containerRef.current.querySelector('.abcjs-playback-cursor');
-    if (!cursorEl) return;
-
-    const targetScrollTop = calculateCenterScrollTop(scrollContainer, cursorEl, 0.33);
-
-    if (smoothDurationMs && smoothDurationMs > 0) {
-      smoothScrollControllerRef.current?.cancel();
-      smoothScrollControllerRef.current = animateScrollTo(
-        scrollContainer,
-        targetScrollTop,
-        smoothDurationMs,
-      );
-    } else {
-      scrollContainer.scrollTop = targetScrollTop;
-    }
-  }, []);
-
   useEffect(() => {
     const scrollContainer = containerRef.current?.closest<HTMLElement>('.score-canvas')
       || document.querySelector<HTMLElement>('.score-canvas');
     if (!scrollContainer) return;
+    let isPlaying = false;
+    const follow = createPlaybackFollow(scrollContainer, () => getPlaybackPosition?.().isPlaying || isPlaying);
+    let previousTop: number | undefined;
 
-    const handleUserScroll = () => {
-      const playing = getPlaybackPosition?.().isPlaying || isPlayingRef.current;
-      if (!playing) return;
+    function handleCursorMove(event: Event) {
+      const cursor = containerRef.current?.querySelector('.abcjs-playback-cursor');
+      if (!cursor) return;
+      const detailTop = (event as CustomEvent<{ top?: number }>).detail?.top;
+      const top = detailTop ?? Number(cursor.getAttribute('y1'));
+      if (previousTop === undefined || Math.abs(top - previousTop) > 8) previousTop = top;
+      follow.update(cursor, previousTop);
+    }
 
-      smoothScrollControllerRef.current?.cancel();
-      isUserPausedRef.current = true;
-
-      if (pauseTimerRef.current) {
-        clearTimeout(pauseTimerRef.current);
+    function handlePlaybackState(event: Event) {
+      isPlaying = Boolean((event as CustomEvent<{ isPlaying: boolean }>).detail?.isPlaying);
+      if (!isPlaying) {
+        previousTop = undefined;
+        follow.reset();
       }
-
-      pauseTimerRef.current = setTimeout(() => {
-        isUserPausedRef.current = false;
-        const currentPlaying = getPlaybackPosition?.().isPlaying || isPlayingRef.current;
-        if (currentPlaying) {
-          performAutoCenter(AUTO_SCROLL_RESUME_DURATION_MS);
-        }
-      }, 2000);
-    };
-
-    const handleWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) {
-        handleUserScroll();
-      }
-    };
-
-    const handleTouchMove = () => {
-      handleUserScroll();
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Space', 'Home', 'End'].includes(e.key)) {
-        handleUserScroll();
-      }
-    };
-
-    scrollContainer.addEventListener('wheel', handleWheel, { passive: true });
-    scrollContainer.addEventListener('touchmove', handleTouchMove, { passive: true });
-    scrollContainer.addEventListener('keydown', handleKeyDown, { passive: true });
-
-    return () => {
-      scrollContainer.removeEventListener('wheel', handleWheel);
-      scrollContainer.removeEventListener('touchmove', handleTouchMove);
-      scrollContainer.removeEventListener('keydown', handleKeyDown);
-      if (pauseTimerRef.current) {
-        clearTimeout(pauseTimerRef.current);
-      }
-      smoothScrollControllerRef.current?.cancel();
-    };
-  }, [getPlaybackPosition, performAutoCenter]);
-
-  useEffect(() => {
-    const handleCursorMove = (event: Event) => {
-      const playing = getPlaybackPosition?.().isPlaying || isPlayingRef.current;
-      if (!playing || isUserPausedRef.current) return;
-
-      if (!containerRef.current) return;
-      const scrollContainer = containerRef.current.closest<HTMLElement>('.score-canvas')
-        || document.querySelector<HTMLElement>('.score-canvas');
-      if (!scrollContainer) return;
-
-      const cursorEl = containerRef.current.querySelector('.abcjs-playback-cursor');
-      if (!cursorEl) return;
-
-      const cursorEvent = event as CustomEvent<{ top?: number }>;
-      const eventLineTop = cursorEvent.detail?.top;
-      const svgLineTopAttribute = cursorEl.getAttribute('y1');
-      const svgLineTop = svgLineTopAttribute === null ? null : Number(svgLineTopAttribute);
-      const cursorRect = cursorEl.getBoundingClientRect();
-      // Compare in score coordinates so our own scrolling is not mistaken for a new staff line.
-      const currentLineTop = typeof eventLineTop === 'number' && Number.isFinite(eventLineTop)
-        ? eventLineTop
-        : svgLineTop !== null && Number.isFinite(svgLineTop)
-          ? svgLineTop
-          : cursorRect.top + scrollContainer.scrollTop;
-
-      if (lastLineTopRef.current === null) {
-        lastLineTopRef.current = currentLineTop;
-        performAutoCenter(AUTO_SCROLL_DURATION_MS);
-      } else if (Math.abs(currentLineTop - lastLineTopRef.current) > 8) {
-        lastLineTopRef.current = currentLineTop;
-        performAutoCenter(AUTO_SCROLL_DURATION_MS);
-      }
-    };
-
-    const handlePlaybackState = (e: Event) => {
-      const customEv = e as CustomEvent<{ isPlaying: boolean }>;
-      const playing = Boolean(customEv.detail?.isPlaying);
-      isPlayingRef.current = playing;
-      if (!playing) {
-        isUserPausedRef.current = false;
-        lastLineTopRef.current = null;
-        if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
-        smoothScrollControllerRef.current?.cancel();
-      }
-    };
+    }
 
     window.addEventListener('chorale-playback-cursor', handleCursorMove);
     window.addEventListener('chorale-playback-state', handlePlaybackState);
-
     return () => {
+      follow.dispose();
       window.removeEventListener('chorale-playback-cursor', handleCursorMove);
       window.removeEventListener('chorale-playback-state', handlePlaybackState);
     };
-  }, [getPlaybackPosition, performAutoCenter]);
+  }, [getPlaybackPosition]);
 
   const anchorLabel = formatAnchorLabel(activeAnchor);
   const openContextMenu = (measure: number, x: number, y: number) => {

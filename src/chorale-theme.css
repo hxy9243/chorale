@@ -9298,7 +9298,6 @@ body.is-rearranging-panes * {
   box-shadow: none;
   letter-spacing: 0.02em;
 }
-
 /* 8. Pop-up menu for '+' button */
 .workspace-pane-menu {
   position: absolute;

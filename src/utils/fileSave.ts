@@ -1,3 +1,4 @@
+import { printScoreHtml } from '../../packages/score/src/print/browser.js';
 import type {
   ChoraleFilesBridge,
   SavePdfFileRequest,
@@ -47,36 +48,5 @@ export const savePdfFile = async (
   }
 
 
-  // Web fallback: use hidden iframe to trigger browser print
-  if (typeof document !== 'undefined') {
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    document.body.appendChild(iframe);
-
-    try {
-      const doc = iframe.contentWindow?.document;
-      if (doc) {
-        doc.open();
-        doc.write(request.html);
-        doc.close();
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-        return { saved: false, initiated: true };
-      }
-    } catch {
-      return { saved: false };
-    } finally {
-      setTimeout(() => {
-        iframe.remove();
-      }, 1000);
-    }
-  }
-
-  return { saved: false };
+  return printScoreHtml(request.html) ? { saved: false, initiated: true } : { saved: false };
 };
-

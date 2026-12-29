@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
-import { exportToMusicXml, suggestExportFileName } from '../music/musicXmlExport';
-import { generateScorePdfHtml } from '../music/scorePdfExport';
+import { exportToMusicXml } from '@chorale/score/musicxml';
+import { generateScorePdfHtml } from '@chorale/score/print';
+import { suggestExportFileName } from '../music/musicXmlExport';
 import { savePdfFile, saveTextFile } from '../utils/fileSave';
 import type { FileDocument } from '../types/document';
 

@@ -206,3 +206,7 @@ The stacking scale strictly adheres to DESIGN.md §5:
 - `--z-tooltip: 400`
 
 `--z-sticky` must never equal or exceed `--z-modal`, ensuring sticky headers and in-pane controls remain covered by dialog backdrops.
+
+## Portable workspace behavior
+
+The `@chorale/workspace` package exposes pane divider and scroll viewport styles, pointer resizing, pane snapping and target previews, scoped wheel zoom, playback follow, and context-menu positioning. Desktop and Online import the same implementations. The host supplies pane state, score cursors and file actions.

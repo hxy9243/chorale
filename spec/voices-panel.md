@@ -8,7 +8,7 @@ source_files:
   - src/music/instruments.ts
   - src/music/staffInstruments.ts
   - src/music/abcPrograms.ts
-  - src/utils/abcAudio.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/components/StaffInstruments.tsx
   - src/components/SheetMusicView.tsx
   - src/App.tsx
@@ -22,6 +22,7 @@ test_files:
   - src/components/__tests__/StaffInstruments.test.tsx
   - src/test/staffSounds.test.tsx
 related_specs:
+  - spec/shared-score-library.md
   - spec/playback-dock.md
 ---
 

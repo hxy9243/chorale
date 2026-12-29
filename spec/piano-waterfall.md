@@ -8,11 +8,11 @@ status: "implemented"
 source_files:
   - src/components/WaterfallView.tsx
   - src/components/WaterfallPane.tsx
-  - src/music/waterfallLayout.ts
-  - src/music/waterfallVisuals.ts
-  - src/music/waterfallCanvasRenderer.ts
-  - src/music/waterfallPlayback.ts
-  - src/utils/abcAudio.ts
+  - packages/score/src/waterfall/layout.ts
+  - packages/score/src/waterfall/visuals.ts
+  - packages/score/src/waterfall/canvas.ts
+  - packages/score/src/playback/synth.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/utils/repeatPlayback.ts
   - src/components/AudioPlayer.tsx
   - src/App.tsx
@@ -35,6 +35,7 @@ test_files:
   - src/hooks/__tests__/useResizablePanel.test.ts
   - src/components/__tests__/AudioPlayer.test.tsx
 related_specs:
+  - spec/shared-score-library.md
   - spec/score-video-export.md
   - spec/playback-dock.md
   - spec/workspace-layout.md

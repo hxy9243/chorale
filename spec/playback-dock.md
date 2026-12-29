@@ -11,7 +11,7 @@ source_files:
   - src/music/voiceMixer.ts
   - src/music/instruments.ts
   - src/styles/waterfall.css
-  - src/utils/abcAudio.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/utils/repeatPlayback.ts
   - src/utils/autoScroll.ts
   - src/utils/anchor.ts
@@ -24,6 +24,7 @@ test_files:
   - src/utils/__tests__/autoScroll.test.ts
   - src/App.test.tsx
 related_specs:
+  - spec/shared-score-library.md
   - spec/design.md
   - spec/workspace-layout.md
   - spec/score-surface.md

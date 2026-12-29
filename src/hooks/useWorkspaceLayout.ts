@@ -1,3 +1,4 @@
+import { clampSheetZoom } from '../../packages/workspace/workspace.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import { useResizablePanel } from './useResizablePanel';
 import {
@@ -39,10 +40,8 @@ type WorkspacePaneLayout = {
   splitStack?: boolean;
 };
 const DEFAULT_SHEET_ZOOM = 100;
-const MIN_SHEET_ZOOM = 50;
-const MAX_SHEET_ZOOM = 200;
 
-export const clampSheetZoom = (zoom: number) => Math.max(MIN_SHEET_ZOOM, Math.min(MAX_SHEET_ZOOM, zoom));
+export { clampSheetZoom };
 
 const readStoredBool = (key: string, fallback: boolean) => {
   if (typeof window === 'undefined') return fallback;

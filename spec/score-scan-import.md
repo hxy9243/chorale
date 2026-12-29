@@ -16,8 +16,8 @@ source_files:
   - src/components/FileRail.tsx
   - src/App.tsx
   - src/styles/score-scan.css
-  - src/utils/xmlParser.ts
-  - src/utils/abcAudio.ts
+  - packages/score/src/musicxml/import.ts
+  - packages/score/src/engraving/abcjs.ts
   - src/utils/scorePageInspection.ts
   - src/utils/staffDetection.ts
   - vite.config.ts
@@ -39,6 +39,7 @@ test_files:
   - scripts/scan-pages-smoke.mjs
   - test/score-scan-adapter.python.py
 related_specs:
+  - spec/shared-score-library.md
   - spec/desktop-chat-restoration.md
   - spec/file-workspace-architecture.md
   - spec/score-surface.md
