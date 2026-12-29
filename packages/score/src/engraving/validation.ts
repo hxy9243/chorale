@@ -325,7 +325,8 @@ function classifyParserWarnings(warnings: readonly string[] | undefined): {
     if (typeof raw !== 'string') continue;
     const isLinebreakNoise = /Unknown character ignored:/.test(raw)
       && /<span[^>]*>\$<\/span>/.test(raw);
-    if (isLinebreakNoise) {
+    const isPedalDecorationNoise = /Unknown decoration:\s*ped(?:-up)?\b/.test(raw);
+    if (isLinebreakNoise || isPedalDecorationNoise) {
       benign += 1;
       continue;
     }
@@ -618,8 +619,15 @@ export function validateScoreAlignment(
       const audio = tune.setUpAudio({ chordsOff: true });
       const tracks = (audio?.tracks ?? []) as Array<Array<{ cmd?: string; start?: number; duration?: number }>>;
       const barLen = typeof tune.getBarLength === 'function' ? tune.getBarLength() : 0;
-      const refExpandedForEnd = voiceBars.length ? expandVoiceRepeatBars(voiceBars[0].bars) : [];
-      const expectedEnd = (() => {
+      const reportedTotal = typeof audio?.totalDuration === 'number' && Number.isFinite(audio.totalDuration) && audio.totalDuration > 0
+        ? audio.totalDuration
+        : undefined;
+      // Anchor PLAYBACK_OVERRUN to abcjs's own totalDuration when available so
+      // strophic multi-pass repeats, D.S./D.C., and overlong-bar playback don't
+      // produce false positives (cross-voice repeat/volta drift is already checked
+      // deterministically by VOLTA_MISMATCH / REPEAT_MISMATCH / REPEAT_EXPANSION_DRIFT).
+      const expectedEnd = reportedTotal ?? (() => {
+        const refExpandedForEnd = voiceBars.length ? expandVoiceRepeatBars(voiceBars[0].bars) : [];
         if (timingResult && refExpandedForEnd.length && timingResult.measures.length === voiceBars[0].bars.length) {
           let totalQuarters = 0;
           for (const idx of refExpandedForEnd) {

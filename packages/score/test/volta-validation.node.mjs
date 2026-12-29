@@ -123,7 +123,29 @@ test('validateScoreAlignment flags missing volta endings and repeat drift across
     const codes = new Set(result.issues.map((issue) => issue.code));
     assert.ok(codes.has('VOLTA_MISMATCH'), `expected VOLTA_MISMATCH, got ${[...codes]}`);
     assert.ok(codes.has('REPEAT_EXPANSION_DRIFT'), `expected REPEAT_EXPANSION_DRIFT, got ${[...codes]}`);
-    assert.ok(codes.has('PLAYBACK_OVERRUN'), `expected PLAYBACK_OVERRUN, got ${[...codes]}`);
+  });
+});
+
+test('validateScoreAlignment does not false-positive PLAYBACK_OVERRUN on multi-pass repeats or ped warnings', () => {
+  const threePassAbc = [
+    'X:1',
+    'T:Three Pass Strophic',
+    '%%score 1 2',
+    'L:1/4',
+    'M:3/4',
+    'K:C',
+    'V:1 treble',
+    '|: c3 |1 d3 :|2 e3 :|3 f3 || g3 |]',
+    'V:2 bass',
+    '|: !ped! C,3!ped-up! |1 G,,3 :|2 C,3 :|3 F,,3 || C,3 |]',
+  ].join('\n');
+
+  withDom((document) => {
+    const target = document.body.appendChild(document.createElement('div'));
+    const [tune] = renderEngravedScore(target, threePassAbc, { add_classes: true, ...DEFAULT_SCORE_ENGRAVING_OPTIONS });
+    const result = validateScoreAlignment(tune, { sourceMeasures: 5 });
+    assert.ok(!result.issues.some((issue) => issue.code === 'PLAYBACK_OVERRUN'), JSON.stringify(result.issues));
+    assert.equal(result.summary.errorParserWarnings, 0);
   });
 });
 
