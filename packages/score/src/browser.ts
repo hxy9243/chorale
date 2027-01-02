@@ -20,5 +20,6 @@ export { buildScoreTiming, computeScoreMeasureMapping, createVoiceResolver, prep
 export { extractMusicXml, exportToMusicXml, parseMusicXmlForImport } from './musicxml.js';
 export { scoreTimeline } from './playback.js';
 export { generateScorePdfHtml, printScoreHtml } from './print.js';
+export { ScoreAudioExportError, encodeAudioBufferToWav, mixAudioBuffers, renderScoreToWav } from './audio.js';
 export { WaterfallCanvasRenderer } from './waterfall.js';
 export { ScoreVideoRenderer, ScoreVideoTimeline } from './video.js';

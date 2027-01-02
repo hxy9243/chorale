@@ -37,6 +37,10 @@
       "types": "./dist/types/print.d.ts",
       "default": "./dist/print.mjs"
     },
+    "./audio": {
+      "types": "./dist/types/audio.d.ts",
+      "default": "./dist/audio.mjs"
+    },
     "./video": {
       "types": "./dist/types/video.d.ts",
       "default": "./dist/video.mjs"
