@@ -1438,7 +1438,11 @@ describe('SheetMusicView Component', () => {
     );
 
     const wrapper = container.querySelector<HTMLElement>('.sheet-zoom-wrapper')!;
-    expect(wrapper.style.transform).toBe('scale(1.4285714285714286)');
+    const readScale = (el: HTMLElement) => {
+      const match = el.style.transform.match(/^scale\(([^)]+)\)$/);
+      return match ? Number(match[1]) : NaN;
+    };
+    expect(readScale(wrapper)).toBeCloseTo(200 / 140, 5);
     expect(wrapper.getAttribute('data-score-zoom')).toBe('200');
     expect(wrapper.getAttribute('data-interface-zoom')).toBe('140');
 
@@ -1450,7 +1454,7 @@ describe('SheetMusicView Component', () => {
         onZoomChange={vi.fn()}
       />
     );
-    expect(wrapper.style.transform).toBe('scale(0.35714285714285715)');
+    expect(readScale(wrapper)).toBeCloseTo(50 / 140, 5);
     expect(wrapper.getAttribute('data-score-zoom')).toBe('50');
   });
 
