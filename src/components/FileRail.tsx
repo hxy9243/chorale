@@ -22,6 +22,8 @@ import {
   ChevronRight,
   Copy,
   Download,
+  FileAudio,
+  FileCode,
   FileMusic,
   FileText,
   Film,
@@ -431,6 +433,19 @@ const FileItemContextMenu: React.FC<FileItemContextMenuProps> = ({
               className="file-context-menu-item"
               onClick={() => {
                 setSubmenuOpen(false);
+                onExport('abc');
+                onClose();
+              }}
+            >
+              <FileCode size={15} aria-hidden="true" />
+              <span>ABC (.abc)</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="file-context-menu-item"
+              onClick={() => {
+                setSubmenuOpen(false);
                 onExport('musicxml');
                 onClose();
               }}
@@ -450,6 +465,19 @@ const FileItemContextMenu: React.FC<FileItemContextMenuProps> = ({
             >
               <FileText size={15} aria-hidden="true" />
               <span>PDF (.pdf)</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="file-context-menu-item"
+              onClick={() => {
+                setSubmenuOpen(false);
+                onExport('audio');
+                onClose();
+              }}
+            >
+              <FileAudio size={15} aria-hidden="true" />
+              <span>Audio (.wav)</span>
             </button>
             <button
               type="button"

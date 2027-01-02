@@ -111,7 +111,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   onPlaybackPositionChange,
   onPlaybackSourceRangesChange,
   onWaterfallPlaybackChange,
-  chordsEnabled = false,
+  chordsEnabled: controlledChordsEnabled,
 }) => {
 
   useLayoutEffect(() => {
@@ -185,7 +185,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const isReady = Boolean(currentTune && loadedTransport === transport);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [chordsEnabled, setChordsEnabled] = useState<boolean>(false);
+  const [localChordsEnabled, setLocalChordsEnabled] = useState<boolean>(controlledChordsEnabled ?? false);
+  const chordsEnabled = controlledChordsEnabled ?? localChordsEnabled;
   const chordsOffRef = useRef<boolean>(true);
   useLayoutEffect(() => { chordsOffRef.current = !chordsEnabled; }, [chordsEnabled]);
   const [volume, setVolume] = useState<number>(0.8);
@@ -957,7 +958,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               seconds: getExactPosition().currentSeconds,
               duration: totalDurationMsRef.current / 1000 * playbackSpeedRef.current,
             };
-            setChordsEnabled(next);
+            setLocalChordsEnabled(next);
             setIsPlaying(false);
             setPlaybackSpeed(1);
             setLoadedTransport(null);

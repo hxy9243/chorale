@@ -39,6 +39,24 @@ export const saveTextFile = async (
   return { saved: true };
 };
 
+export const saveBinaryFile = async (request: {
+  suggestedName: string;
+  blob: Blob;
+}): Promise<SaveTextFileResult> => {
+  const url = URL.createObjectURL(request.blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = request.suggestedName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return { saved: true };
+};
+
 export const savePdfFile = async (
   request: SavePdfFileRequest,
 ): Promise<SavePdfFileResult> => {

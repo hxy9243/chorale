@@ -94,14 +94,21 @@ export class ScanJobs {
           if (this.jobs.get(job.id)?.state === 'cancelled' || this.closed) continue;
           await writeFile(this.file(job.id, 'background-result.json'), JSON.stringify(result));
           if (this.jobs.get(job.id)?.state === 'cancelled' || this.closed) continue;
+          const recognized: ScoreImportJob = { ...job, state: 'recognized' };
+          await this.save(recognized);
+          if (this.jobs.get(job.id)?.state === 'cancelled' || this.closed) continue;
           job.state = 'recognized';
         } catch (error) {
           if (this.jobs.get(job.id)?.state !== 'cancelled') {
-            job.state = 'failed';
-            job.error = error instanceof Error ? error.message : 'Recognition failed.';
+            const message = error instanceof Error ? error.message : 'Recognition failed.';
+            const failed: ScoreImportJob = { ...job, state: 'failed', error: message };
+            const saved = await this.save(failed).then(() => true, () => false);
+            if (this.jobs.get(job.id)?.state !== 'cancelled') {
+              job.state = 'failed';
+              job.error = saved ? message : 'The import status could not be saved. Check available disk space.';
+            }
           }
         }
-        await this.save(job).catch(() => { job.state = 'failed'; job.error = 'The import status could not be saved. Check available disk space.'; });
       }
     } finally { this.running = false; }
   }

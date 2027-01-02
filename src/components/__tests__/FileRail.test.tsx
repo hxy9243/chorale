@@ -234,7 +234,7 @@ describe('FileRail Component', () => {
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDefined();
   });
 
-  it('opens the Export submenu with MusicXML and PDF active', () => {
+  it('opens the Export submenu with ABC, MusicXML, PDF, Audio, and Video active', () => {
     render(<FileRail {...defaultProps} />);
 
     fireEvent.contextMenu(getFirstFileButton());
@@ -243,13 +243,28 @@ describe('FileRail Component', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Export/ }));
     expect(screen.getByRole('menu', { name: 'Export options' })).toBeDefined();
 
-    const musicXmlItem = screen.getByRole('menuitem', { name: /MusicXML/ });
-    expect(musicXmlItem).toBeDefined();
-    expect((musicXmlItem as HTMLButtonElement).disabled).toBe(false);
+    for (const pattern of [/ABC/, /MusicXML/, /PDF/, /Audio/, /Video/]) {
+      const item = screen.getByRole('menuitem', { name: pattern });
+      expect(item).toBeDefined();
+      expect((item as HTMLButtonElement).disabled).toBe(false);
+    }
+  });
 
-    const pdfItem = screen.getByRole('menuitem', { name: /PDF/ });
-    expect(pdfItem).toBeDefined();
-    expect((pdfItem as HTMLButtonElement).disabled).toBe(false);
+  it('triggers ABC and Audio export and closes the menu', () => {
+    const onExportDocument = vi.fn();
+    render(<FileRail {...defaultProps} onExportDocument={onExportDocument} />);
+
+    fireEvent.contextMenu(getFirstFileButton());
+    fireEvent.click(screen.getByRole('menuitem', { name: /Export/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /ABC/ }));
+    expect(onExportDocument).toHaveBeenCalledWith(doc1.id, 'abc');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.contextMenu(getFirstFileButton());
+    fireEvent.click(screen.getByRole('menuitem', { name: /Export/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Audio/ }));
+    expect(onExportDocument).toHaveBeenCalledWith(doc1.id, 'audio');
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('triggers MusicXML export and closes the menu', () => {
@@ -324,11 +339,17 @@ describe('FileRail Component', () => {
     const exportItem = screen.getByRole('menuitem', { name: 'Export' });
     expect(document.activeElement).toBe(exportItem);
     fireEvent.keyDown(exportItem, { key: 'ArrowRight' });
+    const abc = screen.getByRole('menuitem', { name: /ABC/ });
+    expect(document.activeElement).toBe(abc);
+    fireEvent.keyDown(abc, { key: 'ArrowDown' });
     const musicXml = screen.getByRole('menuitem', { name: /MusicXML/ });
     expect(document.activeElement).toBe(musicXml);
     fireEvent.keyDown(musicXml, { key: 'ArrowDown' });
     const pdf = screen.getByRole('menuitem', { name: /PDF/ });
     expect(document.activeElement).toBe(pdf);
+    fireEvent.keyDown(pdf, { key: 'ArrowDown' });
+    const audio = screen.getByRole('menuitem', { name: /Audio/ });
+    expect(document.activeElement).toBe(audio);
     fireEvent.click(pdf);
     expect(onExportDocument).toHaveBeenCalledWith(doc1.id, 'pdf');
     expect(onReorderDocument).not.toHaveBeenCalled();
