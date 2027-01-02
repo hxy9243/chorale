@@ -7,12 +7,20 @@ import { createDocumentFromAbc } from '../../utils/fileSession';
 vi.mock('../../utils/fileSave', () => ({
   saveTextFile: vi.fn(),
   savePdfFile: vi.fn(),
+  saveBinaryFile: vi.fn(),
 }));
 
-import { savePdfFile, saveTextFile } from '../../utils/fileSave';
+vi.mock('../../music/scoreAudioExport', () => ({
+  renderScoreToWav: vi.fn(),
+}));
+
+import { saveBinaryFile, savePdfFile, saveTextFile } from '../../utils/fileSave';
+import { renderScoreToWav } from '../../music/scoreAudioExport';
 
 const mockSaveTextFile = vi.mocked(saveTextFile);
 const mockSavePdfFile = vi.mocked(savePdfFile);
+const mockSaveBinaryFile = vi.mocked(saveBinaryFile);
+const mockRenderScoreToWav = vi.mocked(renderScoreToWav);
 
 const buildDocument = (): FileDocument => createDocumentFromAbc('Waltz', 'abc', 'X:1\nT:Waltz\nM:3/4\nL:1/4\nK:G\nG A B|c3|]');
 
@@ -20,6 +28,61 @@ describe('useScoreExport', () => {
   beforeEach(() => {
     mockSaveTextFile.mockReset();
     mockSavePdfFile.mockReset();
+    mockSaveBinaryFile.mockReset();
+    mockRenderScoreToWav.mockReset();
+  });
+
+  it('saves the canonical ABC source with .abc extension', async () => {
+    mockSaveTextFile.mockResolvedValue({ saved: true, path: '/tmp/Waltz.abc' });
+    const doc = buildDocument();
+    const { result } = renderHook(() => useScoreExport());
+
+    let saved: unknown;
+    await act(async () => {
+      saved = await result.current.exportDocument(doc, 'abc');
+    });
+
+    expect(mockSaveTextFile).toHaveBeenCalledWith(
+      { suggestedName: 'Waltz.abc', contents: doc.abcSource },
+      'text/vnd.abc;charset=utf-8',
+    );
+    expect(saved).toEqual({ saved: true, path: '/tmp/Waltz.abc' });
+    await waitFor(() => {
+      expect(result.current.exportState.status).toBe('success');
+    });
+  });
+
+  it('reports an error when exporting an empty score as ABC', async () => {
+    const { result } = renderHook(() => useScoreExport());
+    await act(async () => {
+      await result.current.exportDocument({ ...buildDocument(), abcSource: '  ' }, 'abc');
+    });
+    expect(mockSaveTextFile).not.toHaveBeenCalled();
+    expect(result.current.exportState.status).toBe('error');
+    expect(result.current.exportState.message).toContain('empty');
+  });
+
+  it('renders and saves the score as WAV audio', async () => {
+    const fakeBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' });
+    mockRenderScoreToWav.mockResolvedValue(fakeBlob);
+    mockSaveBinaryFile.mockResolvedValue({ saved: true });
+    const doc = buildDocument();
+    const { result } = renderHook(() => useScoreExport());
+
+    let saved: unknown;
+    await act(async () => {
+      saved = await result.current.exportDocument(doc, 'audio');
+    });
+
+    expect(mockRenderScoreToWav).toHaveBeenCalledWith(doc.abcSource);
+    expect(mockSaveBinaryFile).toHaveBeenCalledWith({
+      suggestedName: 'Waltz.wav',
+      blob: fakeBlob,
+    });
+    expect(saved).toEqual({ saved: true });
+    await waitFor(() => {
+      expect(result.current.exportState.status).toBe('success');
+    });
   });
 
   it('converts the document and saves it as MusicXML', async () => {

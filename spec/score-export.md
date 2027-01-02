@@ -1,14 +1,15 @@
 ---
 title: "Score Export Spec"
-description: "Specification for exporting scores to external formats via the file sidebar context menu — MusicXML and PDF with annotations"
+description: "Specification for exporting scores to external formats via the file sidebar context menu — ABC, MusicXML, PDF with annotations, and WAV audio"
 category: "core-workspace"
 date: 2026-08-22
-updated: 2026-09-17
+updated: 2027-01-02
 status: "implemented"
 source_files:
   - src/music/musicXmlExport.ts
   - src/music/musicXmlNormalization.ts
   - src/music/scorePdfExport.ts
+  - src/music/scoreAudioExport.ts
   - src/components/FileRail.tsx
   - src/hooks/useScoreExport.ts
   - src/utils/fileSave.ts
@@ -21,6 +22,7 @@ test_files:
   - src/music/__tests__/musicXmlExport.test.ts
   - src/music/__tests__/musicXmlNormalization.test.ts
   - src/music/__tests__/scorePdfExport.test.ts
+  - src/music/__tests__/scoreAudioExport.test.ts
   - src/components/__tests__/FileRail.test.tsx
   - src/hooks/__tests__/useScoreExport.test.ts
 related_specs:
@@ -106,16 +108,21 @@ The renderer is sandboxed (`contextIsolation: true, sandbox: true`):
   - **Open**: switches active score file.
   - **Duplicate**: duplicates the score file.
   - **Export ▸**: opens submenu:
+    - *ABC (.abc)* — exports canonical `FileDocument.abcSource`.
     - *MusicXML (.musicxml)* — triggers MusicXML export.
     - *PDF (.pdf)* — triggers PDF print export with annotations.
+    - *Audio (.wav)* — renders score audio via abcjs `CreateSynth`, mixes buffers with `mixAudioBuffers`, and encodes 16-bit PCM WAV.
+    - *Video* — opens the video export modal.
   - **Delete**: confirms and deletes the file.
 
 ### 5.3 Export orchestration
 
-- Hook `src/hooks/useScoreExport.ts`: supports `'musicxml'` and `'pdf'` formats.
+- Hook `src/hooks/useScoreExport.ts`: supports `'abc'`, `'musicxml'`, `'pdf'`, `'audio'`, and `'video'` formats.
 - Default filenames:
+  - ABC: sanitized `FileDocument.name` + `.abc`.
   - MusicXML: sanitized `FileDocument.name` + `.musicxml`.
   - PDF: sanitized `FileDocument.name` + `.pdf`.
+  - Audio: sanitized `FileDocument.name` + `.wav`.
 
 ## 6. Testing
  

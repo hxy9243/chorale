@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
-import { exportToMusicXml, suggestExportFileName } from '../music/musicXmlExport';
+import { exportToMusicXml, ScoreExportError, suggestExportFileName } from '../music/musicXmlExport';
 import { generateScorePdfHtml } from '../music/scorePdfExport';
-import { savePdfFile, saveTextFile } from '../utils/fileSave';
+import { renderScoreToWav } from '../music/scoreAudioExport';
+import { saveBinaryFile, savePdfFile, saveTextFile } from '../utils/fileSave';
 import type { FileDocument } from '../types/document';
 
-export type ScoreExportFormat = 'musicxml' | 'pdf' | 'video';
+export type ScoreExportFormat = 'abc' | 'musicxml' | 'pdf' | 'audio' | 'video';
 
 export type ScoreExportStatus = 'idle' | 'exporting' | 'success' | 'error';
 
@@ -24,10 +25,19 @@ export const useScoreExport = () => {
   ) => {
     setState({ status: 'exporting', message: null });
     try {
-      const suggestedName = suggestExportFileName(document.name, format);
+      const extension = format === 'audio' ? 'wav' : format;
+      const suggestedName = suggestExportFileName(document.name, extension);
       let result: { saved: boolean; path?: string };
 
-      if (format === 'pdf') {
+      if (format === 'abc') {
+        if (!document.abcSource.trim()) {
+          throw new ScoreExportError('The score is empty — nothing to export.');
+        }
+        result = await saveTextFile(
+          { suggestedName, contents: document.abcSource },
+          'text/vnd.abc;charset=utf-8',
+        );
+      } else if (format === 'pdf') {
         const html = generateScorePdfHtml({
           abcSource: document.abcSource,
           fallbackTitle: document.scoreInfo?.title || document.name,
@@ -37,7 +47,9 @@ export const useScoreExport = () => {
         });
 
         result = await savePdfFile({ suggestedName, html, landscape: false });
-
+      } else if (format === 'audio') {
+        const blob = await renderScoreToWav(document.abcSource);
+        result = await saveBinaryFile({ suggestedName, blob });
       } else {
         const contents = exportToMusicXml({
           abcSource: document.abcSource,
